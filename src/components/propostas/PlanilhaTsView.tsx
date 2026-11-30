@@ -10,7 +10,7 @@ import { fmtData, fmtDataHora } from "@/components/propostas/propostasUi";
 export const formatarGanhoBp = (bp: number): string => `${bp < 0 ? "-" : ""}${formatarPercentualBp(Math.abs(bp))}`;
 const moeda = (c: number | undefined) => (typeof c === "number" ? formatarCentavosBRL(c) : "—");
 
-// Planilha da proposta de Terceirização (só valores calculados pelo SERVIDOR; a tela não calcula nada). O vendedor vê apenas o valor mensal por posto e o total (é só
+// Planilha da proposta de Terceirização (só valores calculados pelo SERVIDOR; a tela não calcula nada). O vendedor vê apenas o valor mensal de cada serviço e o total (é só
 // o que a rota devolve a ele). Gestor/diretoria vê também a decomposição do custo, o ganho aplicado e o aviso de ganho abaixo do mínimo.
 export function PlanilhaTsView({ planilha, gestor, rotuloVigencia }: { planilha: PlanilhaTsTela; gestor: boolean; rotuloVigencia: string }) {
   return (

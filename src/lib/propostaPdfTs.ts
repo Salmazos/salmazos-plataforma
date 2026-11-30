@@ -76,7 +76,8 @@ function celulasDoPosto(e: Escritor, p: PostoSnap): Linha[][] {
   const adicionais = itensDoPosto(p, "adicional_");
   const comValor = adicionais.filter((l) => l.tipo !== "assiduidade").flatMap((l) => itemDaCelula(e, l.rotulo, brl(l.valor_centavos), cAdic.w));
   const beneficios = itensDoPosto(p, "beneficio_").flatMap((l) =>
-    itemDaCelula(e, l.rotulo, l.fornecido_pelo_cliente ? TEXTO_FORNECIDO_CLIENTE : l.tipo === "vale_transporte" ? "Sim" : brl(l.valor_centavos), cBenef.w));
+    itemDaCelula(e, l.rotulo, l.fornecido_pelo_cliente ? TEXTO_FORNECIDO_CLIENTE : l.tipo === "vale_transporte" ? "Sim"
+      : l.valor_dia_centavos ? `${brl(l.valor_dia_centavos)} por dia` : brl(l.valor_centavos), cBenef.w));
   // O prêmio assiduidade é cadastrado como adicional, mas para o cliente aparece entre os benefícios, sem valor.
   const assiduidade = adicionais.some((l) => l.tipo === "assiduidade") ? itemDaCelula(e, "Prêmio assiduidade", "Sim", cBenef.w) : [];
   const todosBeneficios = [...beneficios, ...assiduidade];

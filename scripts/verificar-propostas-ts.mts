@@ -278,6 +278,29 @@ await caso("conteudoTsSchema recusa: serviço sem posto, salário 0, efetivos 0,
   assert.equal(conteudoTsSchema.safeParse({}).success, false);
 });
 
+await caso("REFEIÇÃO POR DIA: 21,80 × 22 = 479,60 vira o mensal no custo (mesmo custo e preço de quem digita 479,60); dias padrão 22; o valor mensal que vier junto é descartado; o por dia fica no snapshot; proposta antiga (só mensal) segue igual; outros benefícios ignoram os campos", () => {
+  const com = (beneficio: Record<string, unknown>) => ({ servicos: [{ modo: "postos", nome: "Limpeza", postos: [{ funcao: "Aux", escala: "44h", horas_mensais: 220, efetivos: 1, salario_centavos: 100000, beneficios: [beneficio] }] }] });
+  const ler = (b: Record<string, unknown>) => conteudoTsSchema.parse(com(b)).servicos[0] as any;
+  assert.deepEqual(ler({ tipo: "refeicao", valor_dia_centavos: 2180, dias_no_mes: 22 }).postos[0].beneficios[0], { tipo: "refeicao", quem_paga: "salmazos", valor_centavos: 47960, valor_dia_centavos: 2180, dias_no_mes: 22 });
+  assert.equal(ler({ tipo: "refeicao", valor_dia_centavos: 2180 }).postos[0].beneficios[0].dias_no_mes, 22);
+  assert.equal(ler({ tipo: "refeicao", valor_dia_centavos: 2180, dias_no_mes: 26, valor_centavos: 1 }).postos[0].beneficios[0].valor_centavos, 56680);
+  assert.deepEqual(ler({ tipo: "refeicao", valor_centavos: 47960 }).postos[0].beneficios[0], { tipo: "refeicao", quem_paga: "salmazos", valor_centavos: 47960 });
+  assert.deepEqual(ler({ tipo: "cesta_basica", valor_centavos: 15191, valor_dia_centavos: 2180, dias_no_mes: 22 }).postos[0].beneficios[0], { tipo: "cesta_basica", quem_paga: "salmazos", valor_centavos: 15191 });
+  for (const ruim of [{ dias_no_mes: 0 }, { dias_no_mes: 32 }, { dias_no_mes: 21.5 }, { valor_dia_centavos: 0 }, { valor_dia_centavos: -1 }]) {
+    assert.equal(conteudoTsSchema.safeParse(com({ tipo: "refeicao", valor_dia_centavos: 2180, ...ruim })).success, false, JSON.stringify(ruim));
+  }
+  const montar = (b: Record<string, unknown>) => montarSnapshotTs({
+    numero: "X", revisao: 0, templateVersao: TEMPLATE_VERSAO_TS, dataEmissao: "2026-11-30", validadeDias: 30, validadeAte: "2026-12-30", clienteNome: "C", aosCuidados: null,
+    vendedorNome: "V", vendedorTelefone: null, parametros: { vigente_desde: "2026-11-25", id: "x", ...P }, conteudo: com(b),
+  });
+  const porDia = montar({ tipo: "refeicao", valor_dia_centavos: 2180 }), mensal = montar({ tipo: "refeicao", valor_centavos: 47960 });
+  assert.deepEqual([porDia.custo_total_centavos, porDia.total_mensal_centavos], [mensal.custo_total_centavos, mensal.total_mensal_centavos]);
+  const linhaDia = porDia.servicos[0].postos[0].linhas.find((l) => l.chave === "beneficio_1")!;
+  assert.deepEqual([linhaDia.valor_centavos, linhaDia.valor_dia_centavos, linhaDia.dias_no_mes], [47960, 2180, 22]);
+  assert.equal("valor_dia_centavos" in mensal.servicos[0].postos[0].linhas.find((l) => l.chave === "beneficio_1")!, false);
+  assert.equal(snapshotTsSchema.parse(JSON.parse(JSON.stringify(porDia))).servicos[0].postos[0].linhas.find((l) => l.chave === "beneficio_1")!.valor_dia_centavos, 2180, "o schema não descarta o por dia");
+});
+
 await caso("snapshot TS: monta, valida no próprio schema, congela os parâmetros e o ganho aplicado, e o total é a soma dos serviços", () => {
   const entrada = {
     numero: "OS-TS-0001/26", revisao: 0, templateVersao: TEMPLATE_VERSAO_TS, dataEmissao: "2026-11-25", validadeDias: 15, validadeAte: "2026-12-10",

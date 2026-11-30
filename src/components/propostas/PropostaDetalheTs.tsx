@@ -57,7 +57,9 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
   const aberta = d.situacao === "enviada" || d.situacao === "em_negociacao";
   const escreve = !somenteLeitura;
   const teste = d.teste === true;
-  const servicos = (d.conteudo?.servicos ?? []) as { nome?: string; descricao?: string | null; modo?: string; postos?: { escala?: string; escala_texto?: string | null; horas_mensais?: number; efetivos?: number }[] }[];
+  const servicos = (d.conteudo?.servicos ?? []) as { nome?: string; descricao?: string | null; modo?: string; postos?: { funcao?: string; escala?: string; escala_texto?: string | null; horas_mensais?: number; efetivos?: number }[] }[];
+  // Uma linha por posto; o nome e o escopo do serviço só na primeira.
+  const linhasDePostos = servicos.flatMap((s, i) => (s.modo === "fechado" || !s.postos?.length ? [null] : s.postos).map((p, k) => ({ s, p, chave: `${i}-${k}`, primeira: k === 0 })));
   const par = (rotulo: string, valor: React.ReactNode) => (
     <div><div style={{ fontSize: 12, color: "#6B7280", fontWeight: 600 }}>{rotulo}</div><div style={{ fontSize: 14, color: "#111827" }}>{valor || "—"}</div></div>
   );
@@ -189,17 +191,18 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
           </div>
 
           <div style={{ borderTop: "1px solid #F3F4F6", marginTop: 14, paddingTop: 14 }}>
-            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Postos</div>
+            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Serviços e postos</div>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead><tr style={{ textAlign: "left", color: "#6B7280" }}><th style={{ padding: "4px 8px" }}>Serviço</th><th style={{ padding: "4px 8px" }}>Escopo</th><th style={{ padding: "4px 8px" }}>Escala</th><th style={{ padding: "4px 8px" }}>Efetivos</th></tr></thead>
+                <thead><tr style={{ textAlign: "left", color: "#6B7280" }}><th style={{ padding: "4px 8px" }}>Serviço</th><th style={{ padding: "4px 8px" }}>Escopo</th><th style={{ padding: "4px 8px" }}>Função</th><th style={{ padding: "4px 8px" }}>Escala</th><th style={{ padding: "4px 8px" }}>Efetivos</th></tr></thead>
                 <tbody>
-                  {servicos.map((s, i) => (
-                    <tr key={i} data-posto={i} style={{ borderTop: "1px solid #F3F4F6" }}>
-                      <td style={{ padding: "4px 8px" }}>{s.nome}</td>
-                      <td style={{ padding: "4px 8px" }}>{s.descricao || "—"}</td>
-                      <td style={{ padding: "4px 8px" }}>{s.modo === "fechado" ? "Serviço fechado" : s.postos?.[0] ? `${s.postos[0].escala === "outra" ? s.postos[0].escala_texto : s.postos[0].escala} · ${s.postos[0].horas_mensais} h/mês` : "—"}</td>
-                      <td style={{ padding: "4px 8px" }}>{s.modo === "fechado" ? "—" : s.postos?.reduce((t, p) => t + (p.efetivos ?? 0), 0)}</td>
+                  {linhasDePostos.map(({ s, p, chave, primeira }) => (
+                    <tr key={chave} data-posto={chave} style={{ borderTop: "1px solid #F3F4F6" }}>
+                      <td style={{ padding: "4px 8px" }}>{primeira ? s.nome : ""}</td>
+                      <td style={{ padding: "4px 8px" }}>{primeira ? s.descricao || "—" : ""}</td>
+                      <td style={{ padding: "4px 8px" }}>{p?.funcao ?? "—"}</td>
+                      <td style={{ padding: "4px 8px" }}>{!p ? "Serviço fechado" : `${p.escala_texto || p.escala} · ${p.horas_mensais} h/mês`}</td>
+                      <td style={{ padding: "4px 8px" }}>{p?.efetivos ?? "—"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -221,8 +224,6 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
           <div style={{ borderTop: "1px solid #F3F4F6", marginTop: 14, paddingTop: 14 }}>
             <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Condições</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
-              {par("Vencimento da fatura", `dia ${[...(d.conteudo?.condicoes?.vencimentos_dias ?? [15, 30])].sort((a, b) => a - b).join(" e dia ")}`)}
-              {par("Antecedência", `${d.conteudo?.condicoes?.antecedencia_dias ?? 5} dias antes do pagamento`)}
               {par("Cargo na assinatura", d.conteudo?.cargo_supervisao || "Cargo do perfil do vendedor")}
               {par("CNPJ do cliente", d.conteudo?.cliente_cnpj)}
               {par("Endereço do cliente", d.conteudo?.cliente_endereco)}

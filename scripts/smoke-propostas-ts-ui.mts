@@ -8,15 +8,17 @@ import fs from "node:fs";
 import React, { useState } from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import CamposPropostaTs, {
-  bloqueioTs, camposTsDeProposta, camposTsPadrao, conteudoTsDoForm, postoTsNovo, postoTsPronto, MSG_JUSTIFICATIVA_GANHO, URL_CONFIGURAR_PERCENTUAIS_TS, type CamposTsForm, type EstadoPreviaTs, type PostoForm,
+  bloqueioTs, camposTsDeProposta, camposTsPadrao, conteudoTsDoForm, postoTsNovo, postoTsPronto, servicoTsNovo, type ServicoForm, MSG_JUSTIFICATIVA_GANHO, URL_CONFIGURAR_PERCENTUAIS_TS, type CamposTsForm, type EstadoPreviaTs, type PostoForm,
 } from "@/components/propostas/CamposPropostaTs";
 import PercentuaisTsAdmin, { CASOS_SIMULADOR_TS, simularPostoTs } from "@/components/propostas/PercentuaisTsAdmin";
 import PropostaDetalheTs, { type DetalheTs } from "@/components/propostas/PropostaDetalheTs";
 import PropostaNovaClient from "@/components/propostas/PropostaNovaClient";
 import PropostasListaClient from "@/components/propostas/PropostasListaClient";
+import { extractTextItems, getDocumentProxy } from "unpdf";
+import { gerarPdfPropostaTs } from "@/lib/propostaPdfTs";
 import CampoMoeda from "@/components/ui/CampoMoeda";
 import { MODELOS_ATIVOS, modeloDisponivel } from "@/lib/propostas";
-import { PDF_TS_DISPONIVEL, conteudoTsSchema, type LiberacaoGanhoTs } from "@/lib/propostaTs";
+import { PDF_TS_DISPONIVEL, conteudoTsSchema, montarSnapshotTs, type LiberacaoGanhoTs } from "@/lib/propostaTs";
 import { MSG_GANHO_TS_NAO_CONFIGURADO, PARAMETROS_TS_INICIAIS, calcularPostoTs, precoDoCustoTs, type ParametrosTs } from "@/lib/propostaTsCalculo";
 import { previaTs } from "@/lib/propostaServico";
 import { hojeSaoPaulo } from "@/lib/comercial";
@@ -80,13 +82,23 @@ const porData = (r: TestRenderer.ReactTestRenderer, attr: string, valor?: string
 const reais = (c: number) => new RegExp(`R\\$\\s?${(c / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2 }).replace(/\./g, "\\.")}`);
 
 // Auxiliar de Limpeza 44h (o caso de referência).
-const AUX = (extra: Partial<PostoForm> = {}): PostoForm => ({
-  ...postoTsNovo(), nome: "Auxiliar de Limpeza", salario: 1837.4,
-  adicionais: [{ tipo: "insalubridade", modo: "valor", valor: 324.2, percentual: "" }, { tipo: "assiduidade", modo: "valor", valor: 315, percentual: "" }],
-  beneficios: [{ tipo: "vale_transporte", rotulo: "", valor: 200, quem_paga: "salmazos" }, { tipo: "refeicao", rotulo: "", valor: 480, quem_paga: "salmazos" }, { tipo: "cesta_basica", rotulo: "", valor: 151.91, quem_paga: "salmazos" }],
-  uniforme: 100, operacao: 250, ...extra,
-});
-const formAux = (extra: Partial<PostoForm> = {}, f: Partial<CamposTsForm> = {}): CamposTsForm => ({ ...camposTsPadrao(), itens: [AUX(extra)], ...f });
+type Extra = Partial<PostoForm> & { nome?: string; escopo?: string; preco_manual?: number; justificativa_preco_manual?: string };
+// Um serviço com um posto; o nome do serviço e a função são o mesmo, como no caso de referência.
+const AUX = (extra: Extra = {}): ServicoForm => {
+  const { nome = "Auxiliar de Limpeza", escopo = "", preco_manual = 0, justificativa_preco_manual = "", ...posto } = extra;
+  return {
+    ...servicoTsNovo(), nome, escopo, preco_manual, justificativa_preco_manual,
+    postos: [{
+      ...postoTsNovo(), funcao: nome, salario: 1837.4,
+      adicionais: [{ tipo: "insalubridade", modo: "valor", valor: 324.2, percentual: "" }, { tipo: "assiduidade", modo: "valor", valor: 315, percentual: "" }],
+      beneficios: [{ tipo: "vale_transporte", rotulo: "", valor: 200, quem_paga: "salmazos" }, { tipo: "refeicao", rotulo: "", valor: 480, quem_paga: "salmazos" }, { tipo: "cesta_basica", rotulo: "", valor: 151.91, quem_paga: "salmazos" }],
+      uniforme: 100, operacao: 250, ...posto,
+    }],
+  };
+};
+const formAux = (extra: Extra = {}, f: Partial<CamposTsForm> = {}): CamposTsForm => ({ ...camposTsPadrao(), itens: [AUX(extra)], ...f });
+const srv = (f: CamposTsForm, i = 0) => f.itens[i] as ServicoForm;
+const po = (f: CamposTsForm, i = 0, k = 0) => srv(f, i).postos[k];
 
 let ultimo: CamposTsForm = camposTsPadrao();
 let ultimaPrevia: EstadoPreviaTs | null = null;
@@ -124,11 +136,12 @@ await caso("ACESSO: MODELOS_ATIVOS continua ['RS']; o PDF do TS está disponíve
 await caso("formulário novo: 1 posto com os padrões (44h, 220 h/mês, 1 efetivo), texto introdutório padrão, vencimento 15 e 30; CNPJ, endereço e supervisão vazios e cobertura ligada; sem salário não consulta o servidor", async () => {
   const r = await montar();
   assert.equal(ultimo.itens.length, 1);
-  const p = ultimo.itens[0] as PostoForm;
+  assert.equal(srv(ultimo).postos.length, 1);
+  const p = po(ultimo);
   assert.deepEqual({ escala: p.escala, semanais: p.horas_semanais, mensais: p.horas_mensais, efetivos: p.efetivos }, { escala: "44h", semanais: "44", mensais: "220", efetivos: "1" });
   assert.equal(ultimo.vencimentos_dias, "15, 30");
   assert.deepEqual([ultimo.cliente_cnpj, ultimo.cliente_endereco, ultimo.supervisao_tecnica, ultimo.clausula_cobertura, ultimo.validade_dias], ["", "", "", true, "30"]);
-  assert.match(textoDe(r), /Preencha serviço, efetivos, horas e salário/);
+  assert.match(textoDe(r), /Preencha o nome do serviço e, em um posto, função, efetivos, horas e salário/);
   await esperar(DEBOUNCE);
   assert.equal(dasPrevias().length, 0);
   // vendedor não manda ganho nem justificativa; gestor manda
@@ -156,12 +169,13 @@ await caso("PRÉVIA AO VIVO (gestor): o caso do negócio dá custo por efetivo R
   assert.equal(dasPrevias()[0].corpo.conteudo.ganho_bp, null);
   assert.equal(ultimaPrevia?.erro, null);
 });
-await caso("PRÉVIA (vendedor): vê SÓ função, quantidade, valor mensal por posto e total; nada de custo, decomposição, ganho, percentual; não consulta os percentuais", async () => {
+await caso("PRÉVIA (vendedor): vê SÓ função, quantidade, valor mensal por serviço e total (nunca por posto); nada de custo, decomposição, ganho, percentual; não consulta os percentuais", async () => {
   servidor.gestor = false;
   try {
     const r = await montar(formAux(), false);
     await esperar(DEBOUNCE);
-    assert.match(txt(porData(r, "data-valor-posto", "0-0")[0]), reais(696505));
+    assert.match(txt(porData(r, "data-valor-servico", 0)[0]), reais(696505));
+    assert.equal(porData(r, "data-valor-posto").length, 0);
     assert.match(txt(porData(r, "data-total-mensal")[0]), reais(696505));
     for (const attr of ["data-decomposicao", "data-ganho", "data-ganho-aplicado", "data-custo-servico", "data-custo-efetivo", "data-linha", "data-campo-ganho"]) assert.equal(porData(r, attr).length, 0, attr);
     assert.doesNotMatch(txt(porData(r, "data-previa-ts")[0]), /%|ganho|custo|encargos|pontos-base/i);
@@ -309,46 +323,123 @@ await caso("GANHO ZERO: o gestor que digita 0% vê o aviso vermelho (o cálculo 
   await act(async () => { porData(r, "data-campo", "ganho")[0].props.onChange({ target: { value: "0,01" } }); });
   assert.equal(porData(r, "data-ganho-zero").length, 0);
 });
-await caso("VÁRIOS POSTOS: adicionar, duplicar (cópia com os mesmos dados) e remover COM CONFIRMAÇÃO (remover só pede; 'Manter' cancela; 'Sim, remover' remove); limite de 10; o último posto não se remove", async () => {
+await caso("SERVIÇOS E POSTOS: 'Adicionar posto neste serviço' e 'Adicionar outro serviço' são separados; duplicar é cópia independente; remover posto e serviço pede confirmação; o último de cada não se remove; limites de 20 postos e 10 serviços", async () => {
   const r = await montar(formAux());
-  assert.equal(botaoPorLabel(r, "Remover posto 1")?.props.disabled, true, "com 1 posto não dá para remover");
-  await clicar(botaoPorTexto(r, "Adicionar posto"));
-  assert.equal(ultimo.itens.length, 2);
-  await clicar(botaoPorLabel(r, "Duplicar posto 1"));
-  assert.equal(ultimo.itens.length, 3);
-  assert.equal((ultimo.itens[1] as PostoForm).nome, "Auxiliar de Limpeza");
-  assert.equal((ultimo.itens[1] as PostoForm).salario, 1837.4);
-  assert.notEqual(ultimo.itens[1], ultimo.itens[0], "a cópia é independente");
-  await act(async () => { definir((v) => ({ ...v, itens: v.itens.map((it, i) => (i === 1 ? { ...(it as PostoForm), nome: "Copia" } : it)) })); });
-  assert.equal((ultimo.itens[0] as PostoForm).nome, "Auxiliar de Limpeza", "editar a cópia não muda o original");
-  await clicar(botaoPorLabel(r, "Remover posto 2"));
-  assert.equal(ultimo.itens.length, 3, "só pediu a confirmação");
-  assert.match(textoDe(r), /Remover o posto 2 ?\?/);
-  await clicar(botaoPorLabel(r, "Manter o posto"));
-  assert.equal(ultimo.itens.length, 3);
-  await clicar(botaoPorLabel(r, "Remover posto 2"));
-  await clicar(botaoPorLabel(r, "Confirmar remoção do posto 2"));
-  assert.equal(ultimo.itens.length, 2);
-  assert.notEqual((ultimo.itens[1] as PostoForm).nome, "Copia");
-  for (let i = ultimo.itens.length; i < 10; i++) await clicar(botaoPorTexto(r, "Adicionar posto"));
+  assert.equal(botaoPorLabel(r, "Remover serviço 1")?.props.disabled, true, "com 1 serviço não dá para remover");
+  assert.equal(botaoPorLabel(r, "Remover posto 1 do serviço 1")?.props.disabled, true, "com 1 posto não dá para remover");
+  await clicar(botaoPorLabel(r, "Adicionar posto no serviço 1"));
+  assert.deepEqual([ultimo.itens.length, srv(ultimo).postos.length], [1, 2], "o posto entra no serviço, sem criar serviço");
+  await clicar(botaoPorLabel(r, "Duplicar posto 1 do serviço 1"));
+  assert.equal(srv(ultimo).postos.length, 3);
+  assert.deepEqual([po(ultimo, 0, 1).funcao, po(ultimo, 0, 1).salario], ["Auxiliar de Limpeza", 1837.4]);
+  await act(async () => { r.root.findAll((n) => n.type === "input" && n.props["data-campo"] === "funcao")[1].props.onChange({ target: { value: "Copia" } }); });
+  assert.deepEqual([po(ultimo).funcao, po(ultimo, 0, 1).funcao], ["Auxiliar de Limpeza", "Copia"], "editar a cópia não muda o original");
+  await clicar(botaoPorLabel(r, "Remover posto 2 do serviço 1"));
+  assert.equal(srv(ultimo).postos.length, 3, "só pediu a confirmação");
+  assert.match(textoDe(r), /Remover o posto 2 do serviço 1 ?\?/);
+  await clicar(botaoPorLabel(r, "Manter o posto 2 do serviço 1"));
+  assert.equal(srv(ultimo).postos.length, 3);
+  await clicar(botaoPorLabel(r, "Remover posto 2 do serviço 1"));
+  await clicar(botaoPorLabel(r, "Confirmar remoção do posto 2 do serviço 1"));
+  assert.equal(srv(ultimo).postos.length, 2);
+  assert.notEqual(po(ultimo, 0, 1).funcao, "Copia");
+  await clicar(botaoPorTexto(r, "Adicionar outro serviço"));
+  assert.deepEqual([ultimo.itens.length, srv(ultimo, 1).postos.length], [2, 1]);
+  await clicar(botaoPorLabel(r, "Remover serviço 2"));
+  assert.equal(ultimo.itens.length, 2, "só pediu a confirmação");
+  await clicar(botaoPorLabel(r, "Confirmar remoção do serviço 2"));
+  assert.equal(ultimo.itens.length, 1);
+  for (let k = srv(ultimo).postos.length; k < 20; k++) await clicar(botaoPorLabel(r, "Adicionar posto no serviço 1"));
+  assert.equal(botaoPorLabel(r, "Adicionar posto no serviço 1")?.props.disabled, true);
+  assert.equal(botaoPorLabel(r, "Duplicar posto 1 do serviço 1")?.props.disabled, true);
+  for (let i = ultimo.itens.length; i < 10; i++) await clicar(botaoPorTexto(r, "Adicionar outro serviço"));
   assert.equal(ultimo.itens.length, 10);
-  assert.equal(botaoPorTexto(r, "Adicionar posto")?.props.disabled, true);
-  assert.match(textoDe(r), /limite de 10/);
-  assert.equal(botaoPorLabel(r, "Duplicar posto 1")?.props.disabled, true);
+  assert.equal(botaoPorTexto(r, "Adicionar outro serviço")?.props.disabled, true);
 });
-await caso("VÁRIOS POSTOS na prévia: só os postos completos vão ao servidor (o incompleto não derruba o cálculo) e o TOTAL MENSAL soma os postos; o aviso de ganho aponta para o posto certo", async () => {
-  const r = await montar(formAux());
-  await act(async () => { definir((v) => ({ ...v, itens: [...v.itens, postoTsNovo(), AUX({ nome: "Copeira", efetivos: "2", preco_manual: 5000 })] })); });
+
+await caso("VÁRIOS POSTOS na prévia: só os postos completos vão ao servidor (o incompleto fica avisado e não derruba o cálculo); o serviço soma os postos; o preço manual e o aviso de ganho são do SERVIÇO", async () => {
+  const base = AUX();
+  const dois: ServicoForm = { ...base, postos: [base.postos[0], { ...postoTsNovo(), funcao: "Zelador" }, { ...base.postos[0], efetivos: "2" }] };
+  const r = await montar({ ...camposTsPadrao(), itens: [dois, servicoTsNovo(), AUX({ nome: "Copeira", preco_manual: 5000 })] });
   await esperar(DEBOUNCE);
   const enviado = dasPrevias()[dasPrevias().length - 1].corpo.conteudo.servicos;
-  assert.equal(enviado.length, 2, "o posto em branco ficou de fora");
+  assert.deepEqual(enviado.map((s: any) => s.postos.length), [2, 1], "serviço em branco e posto incompleto ficaram de fora");
   assert.deepEqual(ultimaPrevia?.mapa, [0, 2]);
-  assert.equal(porData(r, "data-servico").length, 2);
-  assert.match(txt(porData(r, "data-valor-servico", 0)[0]), reais(696505));
-  assert.equal(porData(r, "data-abaixo-ganho-posto").length, 1);
-  assert.equal(porData(r, "data-abaixo-ganho-posto")[0].props["data-abaixo-ganho-posto"], 2, "o aviso aparece no posto 3 (índice 2) do formulário");
+  assert.equal(porData(r, "data-posto-incompleto", "0-1").length, 1);
+  assert.match(txt(porData(r, "data-valor-servico", 0)[0]), reais(696505 * 3), "1 + 2 efetivos do mesmo posto");
+  assert.equal(porData(r, "data-abaixo-ganho-servico").length, 1);
+  assert.equal(porData(r, "data-abaixo-ganho-servico")[0].props["data-abaixo-ganho-servico"], 2, "o aviso aparece no serviço 3 do formulário");
+  assert.equal(porData(r, "data-campos-diretoria").length, 3, "um preço manual por serviço, não por posto");
   const soma = ultimaPrevia!.previa!.planilha.servicos.reduce((t, s) => t + s.preco_centavos, 0);
   assert.equal(ultimaPrevia!.previa!.planilha.total_mensal_centavos, soma);
+  assert.equal(porData(r, "data-servico-sem-nome").length, 0);
+  const semNome = await montar({ ...camposTsPadrao(), itens: [{ ...AUX(), nome: "" }] });
+  assert.equal(porData(semNome, "data-servico-sem-nome").length, 1, "posto completo sem nome de serviço é avisado");
+});
+
+await caso("BELLA VIDA PELA TELA: monta clicando 1 serviço com 3 postos e outro de controle de acesso; com preço manual POR SERVIÇO o total é 45.990,00 e o PDF sai com 2 blocos", async () => {
+  const r = await montar();
+  const inputs = (campo: string) => r.root.findAll((n) => (n.type === "input" || n.type === "textarea") && n.props["data-campo"] === campo);
+  const digitar = async (campo: string, i: number, valor: string) => { await act(async () => { inputs(campo)[i].props.onChange({ target: { value: valor } }); }); };
+  await digitar("nome_servico", 0, "Limpeza");
+  await clicar(botaoPorLabel(r, "Adicionar posto no serviço 1"));
+  await clicar(botaoPorLabel(r, "Adicionar posto no serviço 1"));
+  await clicar(botaoPorTexto(r, "Adicionar outro serviço"));
+  await digitar("nome_servico", 1, "Controle de acesso");
+  for (const [i, funcao] of ["Aux. de Limpeza", "Aux. de Limpeza", "Zelador", "Controlador de Acesso"].entries()) await digitar("funcao", i, funcao);
+  await digitar("efetivos", 3, "4");
+  await digitar("horas_mensais", 3, "730");
+  await digitar("equipamentos", 1, "celular, lanterna recarregável e livro de ocorrência");
+  await act(async () => {
+    definir((v) => ({ ...v, itens: v.itens.map((it, i) => {
+      const s = it as ServicoForm;
+      return {
+        ...s, preco_manual: i === 0 ? 22490 : 23500,
+        postos: s.postos.map((p) => ({ ...p, salario: p.funcao === "Zelador" ? 2100 : 1837.4, ...(p.funcao === "Zelador" ? { adicionais: [{ tipo: "outro", rotulo: "Acúmulo de função", modo: "valor" as const, valor: 420, percentual: "" }] } : {}) })),
+      };
+    }) }));
+  });
+  await esperar(DEBOUNCE);
+  assert.equal(ultimaPrevia?.erro, null);
+  assert.deepEqual(ultimaPrevia!.previa!.planilha.servicos.map((s) => s.preco_centavos), [2249000, 2350000]);
+  assert.equal(ultimaPrevia!.previa!.planilha.total_mensal_centavos, 4599000);
+  assert.match(txt(porData(r, "data-total-mensal")[0]), reais(4599000));
+  const conteudo = conteudoTsSchema.parse(conteudoTsDoForm(ultimo, { gestor: true }));
+  assert.deepEqual(conteudo.servicos.map((s) => [s.nome, s.modo === "postos" ? s.postos.length : 0, s.preco_manual_centavos]), [["Limpeza", 3, 2249000], ["Controle de acesso", 1, 2350000]]);
+  const snap = montarSnapshotTs({
+    numero: "TESTE-TS-0001/26", revisao: 0, templateVersao: 1, dataEmissao: "2026-11-30", validadeDias: 30, validadeAte: "2026-12-30", clienteNome: "ZZTEST Bella Vida", aosCuidados: null,
+    vendedorNome: "ZZTEST", vendedorTelefone: null, parametros: { vigente_desde: "2026-01-01", id: "p1", ...PAR_PRECO }, conteudo,
+  });
+  assert.equal(snap.total_mensal_centavos, 4599000);
+  const { items } = await extractTextItems(await getDocumentProxy(await gerarPdfPropostaTs(snap)));
+  const textos = items.flat().map((i) => i.str.trim());
+  assert.equal(textos.filter((t) => t === "VALOR MENSAL").length, 2, "2 blocos");
+  assert.equal(textos.filter((t) => t === "VALOR MENSAL TOTAL").length, 1);
+  assert.ok(textos.includes("R$ 22.490,00") && textos.includes("R$ 23.500,00") && textos.includes("R$ 45.990,00"));
+});
+
+await caso("REFEIÇÃO POR DIA na tela: só a refeição oferece 'Valor por dia' e 'Dias no mês' (22); 21,80 × 22 entra como 479,60 no custo; a edição volta por dia; dias inválidos o servidor recusa", async () => {
+  const r = await montar(formAux());
+  assert.equal(porData(r, "data-modo-refeicao").length, 1, "só na linha da refeição");
+  await act(async () => { porData(r, "data-modo-refeicao", 1)[0].props.onChange({ target: { value: "dia" } }); });
+  assert.equal(porData(r, "data-campo", "dias_no_mes")[0].props.value, "22");
+  await act(async () => { definir((v) => ({ ...v, itens: [{ ...srv(v), postos: [{ ...po(v), beneficios: po(v).beneficios.map((b) => (b.tipo === "refeicao" ? { ...b, valor_dia: 21.8 } : b)) }] }] })); });
+  await esperar(DEBOUNCE);
+  const enviado = dasPrevias()[dasPrevias().length - 1].corpo.conteudo.servicos[0].postos[0].beneficios[1];
+  assert.deepEqual(enviado, { tipo: "refeicao", quem_paga: "salmazos", valor_dia_centavos: 2180, dias_no_mes: 22 });
+  assert.match(txt(porData(r, "data-linha", "beneficio_2")[0]), reais(47960));
+  const gravado = conteudoTsSchema.parse(conteudoTsDoForm(ultimo, { gestor: true }));
+  const volta = camposTsDeProposta({ aos_cuidados: null, validade_dias: 30, conteudo: gravado });
+  assert.deepEqual([po(volta).beneficios[1].modo, po(volta).beneficios[1].valor_dia, po(volta).beneficios[1].dias], ["dia", 21.8, "22"]);
+  await act(async () => { porData(r, "data-campo", "dias_no_mes")[0].props.onChange({ target: { value: "abc" } }); });
+  assert.equal(conteudoTsSchema.safeParse(conteudoTsDoForm(ultimo, { gestor: true })).success, false);
+});
+
+await caso("VENCIMENTO e ANTECEDÊNCIA saíram da tela; o que já estava gravado continua indo de volta sem mudança", async () => {
+  const r = await montar(formAux({}, { vencimentos_dias: "10", antecedencia_dias: "7" }));
+  assert.doesNotMatch(textoDe(r), /vencimento da fatura|Antecedência|Condições da proposta/i);
+  assert.match(textoDe(r), /Cargo na assinatura/);
+  assert.deepEqual((conteudoTsDoForm(ultimo, { gestor: true }) as any).condicoes, { vencimentos_dias: [10], antecedencia_dias: 7 });
 });
 await caso("QUEM PAGA: cada benefício, uniforme/EPI e insumos tem o interruptor (Salmazos | Cliente); do cliente sai do custo e fica 'fornecido pelo cliente'; a operação não tem interruptor", async () => {
   const r = await montar(formAux({ insumos: 300 }));
@@ -375,20 +466,20 @@ await caso("QUEM PAGA: cada benefício, uniforme/EPI e insumos tem o interruptor
 await caso("CAMPOS DO POSTO: escala 'Outra' pede descrição; horas semanais sugerem as mensais (× 5) e ambas seguem editáveis; adicional em % vira pontos-base; linhas sem valor são ignoradas; tudo passa no schema do servidor", async () => {
   const r = await montar(formAux({ adicionais: [], beneficios: [] }));
   await act(async () => { porData(r, "data-campo", "horas_semanais")[0].props.onChange({ target: { value: "36" } }); });
-  assert.equal((ultimo.itens[0] as PostoForm).horas_mensais, "180");
+  assert.equal(po(ultimo).horas_mensais, "180");
   await act(async () => { porData(r, "data-campo", "horas_mensais")[0].props.onChange({ target: { value: "200" } }); });
-  assert.equal((ultimo.itens[0] as PostoForm).horas_mensais, "200");
+  assert.equal(po(ultimo).horas_mensais, "200");
   await act(async () => { definir((v) => ({ ...v, itens: [AUX({ escala: "outra", escala_texto: "", adicionais: [{ tipo: "noturno", modo: "percentual", percentual: "20" }, { tipo: "gratificacao", modo: "valor", valor: 0, percentual: "" }, { tipo: "periculosidade", modo: "percentual", percentual: "" }], beneficios: [{ tipo: "refeicao", rotulo: "", valor: 0, quem_paga: "salmazos" }] })] })); });
   assert.match(textoDe(r), /Descrição da escala/);
   let c = conteudoTsDoForm(ultimo, { gestor: false }) as any;
   assert.equal(conteudoTsSchema.safeParse(c).success, false, "escala 'outra' sem descrição é recusada");
-  await act(async () => { definir((v) => ({ ...v, itens: [{ ...(v.itens[0] as PostoForm), escala_texto: "12x36 noturna" }] })); });
+  await act(async () => { definir((v) => ({ ...v, itens: [{ ...srv(v), postos: [{ ...po(v), escala_texto: "12x36 noturna" }] }] })); });
   c = conteudoTsDoForm(ultimo, { gestor: false }) as any;
   assert.deepEqual(c.servicos[0].postos[0].adicionais, [{ tipo: "noturno", modo: "percentual", percentual_bp: 2000 }]);
   assert.deepEqual(c.servicos[0].postos[0].beneficios, []);
   assert.equal(c.servicos[0].postos[0].escala_texto, "12x36 noturna");
   assert.ok(conteudoTsSchema.safeParse(c).success, JSON.stringify(conteudoTsSchema.safeParse(c)));
-  // serviço = função (nome do serviço e função do posto); escopo opcional vira descrição
+  // nome do serviço e função do posto vão separados; o escopo opcional vira descrição do serviço
   const f = formAux({ escopo: "  limpeza geral  " });
   const s = (conteudoTsDoForm(f, { gestor: false }) as any).servicos[0];
   assert.equal(s.nome, "Auxiliar de Limpeza");
@@ -404,7 +495,7 @@ await caso("RÓTULO de 'Outro': o campo de texto só aparece ao escolher Outro (
   assert.match(txt(porData(r, "data-total-mensal")[0]), reais(696505), "caso de referência: total R$ 6.965,05");
   const select = (label: string) => r.root.findAll((n) => n.type === "select" && n.props["aria-label"] === label)[0];
   // Adicional 'Outro' com valor mas SEM rótulo: o servidor recusa e o posto ainda não vai para a prévia.
-  await act(async () => { definir((v) => ({ ...v, itens: [AUX({ adicionais: [...AUX().adicionais, { tipo: "gratificacao", rotulo: "", modo: "valor", valor: 100, percentual: "" }] })] })); });
+  await act(async () => { definir((v) => ({ ...v, itens: [AUX({ adicionais: [...AUX().postos[0].adicionais, { tipo: "gratificacao", rotulo: "", modo: "valor", valor: 100, percentual: "" }] })] })); });
   await act(async () => { select("Tipo do adicional 3").props.onChange({ target: { value: "outro" } }); });
   await esperar(DEBOUNCE);
   const campo = porData(r, "data-rotulo-adicional", 2)[0];
@@ -416,7 +507,7 @@ await caso("RÓTULO de 'Outro': o campo de texto só aparece ao escolher Outro (
   const sem = conteudoTsSchema.safeParse(c);
   assert.equal(sem.success, false);
   assert.match(JSON.stringify(sem.error?.issues), /Descreva o adicional escolhido como \\"Outro\\"/);
-  assert.equal(postoTsPronto(ultimo.itens[0] as PostoForm), false, "posto com 'Outro' sem descrição não é enviado à prévia");
+  assert.equal(postoTsPronto(po(ultimo)), false, "posto com 'Outro' sem descrição não é enviado à prévia");
   // Preenche: vai no conteúdo, passa no schema e aparece na planilha com o mesmo valor de um tipo fixo.
   const antes = dasPrevias().length;
   await act(async () => { campo.props.onChange({ target: { value: "Adicional de risco" } }); });
@@ -434,7 +525,7 @@ await caso("RÓTULO de 'Outro': o campo de texto só aparece ao escolher Outro (
   assert.ok(!("rotulo" in (conteudoTsDoForm(ultimo, { gestor: false }) as any).servicos[0].postos[0].adicionais[2]), "tipo fixo não manda rótulo");
   assert.doesNotMatch(textoDe(r), /Adicional de risco/);
   // Benefício 'Outro': mesmo comportamento.
-  await act(async () => { definir((v) => ({ ...v, itens: [AUX({ beneficios: [...AUX().beneficios, { tipo: "cesta_basica", rotulo: "", valor: 50, quem_paga: "salmazos" }] })] })); });
+  await act(async () => { definir((v) => ({ ...v, itens: [AUX({ beneficios: [...AUX().postos[0].beneficios, { tipo: "cesta_basica", rotulo: "", valor: 50, quem_paga: "salmazos" }] })] })); });
   await act(async () => { select("Tipo do benefício 4").props.onChange({ target: { value: "outro" } }); });
   assert.equal(porData(r, "data-rotulo-beneficio", 3).length, 1);
   c = conteudoTsDoForm(ultimo, { gestor: false }) as any;
@@ -446,11 +537,11 @@ await caso("RÓTULO de 'Outro': o campo de texto só aparece ao escolher Outro (
   c = conteudoTsDoForm(ultimo, { gestor: false }) as any;
   assert.ok(conteudoTsSchema.safeParse(c).success);
   const volta = camposTsDeProposta({ aos_cuidados: null, validade_dias: 15, conteudo: c });
-  assert.equal((volta.itens[0] as PostoForm).beneficios[3].rotulo, "Plano odontológico");
-  assert.equal((volta.itens[0] as PostoForm).beneficios[3].tipo, "outro");
+  assert.equal(po(volta).beneficios[3].rotulo, "Plano odontológico");
+  assert.equal(po(volta).beneficios[3].tipo, "outro");
 });
 
-await caso("EDIÇÃO: o conteúdo gravado volta ao formulário igual (ida e volta); serviço fechado e serviço com vários postos ficam preservados como estão, sem edição", () => {
+await caso("EDIÇÃO: o conteúdo gravado volta ao formulário igual (ida e volta); serviço com vários postos é editável; o serviço fechado fica preservado como está", () => {
   const original = conteudoTsDoForm(formAux({ preco_manual: 8000, justificativa_preco_manual: "Anual", insumos: 300, insumos_quem_paga: "cliente", uniforme_quem_paga: "cliente", escopo: "geral" }, { ganho: "28,6", justificativa_ganho: "ok" }), { gestor: true }) as any;
   const fechado = { modo: "fechado", nome: "Jardinagem", descricao: null, fechado: { descricao: "Contrato fechado", custo_centavos: 100000 }, preco_manual_centavos: null, justificativa_preco_manual: null };
   const doisPostos = { ...original.servicos[0], nome: "Dois postos", postos: [original.servicos[0].postos[0], original.servicos[0].postos[0]] };
@@ -458,11 +549,12 @@ await caso("EDIÇÃO: o conteúdo gravado volta ao formulário igual (ida e volt
   assert.ok(conteudoTsSchema.safeParse(bruto).success);
   const form = camposTsDeProposta({ aos_cuidados: "Ana", validade_dias: 15, conteudo: bruto });
   assert.equal(form.itens.length, 3);
-  assert.deepEqual(form.itens.map((i) => i.kind), ["posto", "bloco", "bloco"]);
+  assert.deepEqual(form.itens.map((i) => i.kind), ["servico", "bloco", "servico"]);
+  assert.equal(srv(form, 2).postos.length, 2);
   assert.deepEqual(conteudoTsDoForm(form, { gestor: true }), bruto);
   assert.equal(form.ganho, "28,6");
   assert.equal(form.justificativa_ganho, "ok");
-  assert.deepEqual([(form.itens[0] as PostoForm).insumos_quem_paga, (form.itens[0] as PostoForm).uniforme_quem_paga], ["cliente", "cliente"]);
+  assert.deepEqual([po(form).insumos_quem_paga, po(form).uniforme_quem_paga], ["cliente", "cliente"]);
   // o que o servidor filtra para o vendedor (sem ganho, sem justificativas) não derruba a tela
   const { ganho_bp: _a, justificativa_ganho_minimo: _b, ...semOcultos } = bruto;
   const filtrado = { ...semOcultos, servicos: bruto.servicos.map(({ justificativa_preco_manual: _c, ...s }: any) => s) };
@@ -491,6 +583,7 @@ async function montarNova(gestor: boolean, empresas: unknown[]) {
   return { r, navegou };
 }
 const digitarNovo = async (r: TestRenderer.ReactTestRenderer, nome: string, salario: number) => {
+  await act(async () => { r.root.findAll((n) => n.type === "input" && n.props["data-campo"] === "nome_servico")[0].props.onChange({ target: { value: nome } }); });
   await act(async () => { r.root.findAll((n) => n.type === "input" && n.props.placeholder === "Ex.: Auxiliar de Limpeza")[0].props.onChange({ target: { value: nome } }); });
   await act(async () => { r.root.findAllByType(CampoMoeda)[0].props.onChange(salario); });
   await esperar(DEBOUNCE);
@@ -602,7 +695,7 @@ await caso("DETALHE TS (rascunho, vendedor): postos, planilha com valores, condi
   assert.match(t, /44h · 220 h\/mês/);
   assert.match(t, /Valor estimado R\$\s?6\.965,05 \(calculado hoje\)/);
   assert.match(txt(porData(r, "data-total-mensal")[0]), reais(696505));
-  assert.match(t, /dia 15 e dia 30/);
+  assert.doesNotMatch(t, /Vencimento da fatura|Antecedência/);
   const enviar = porData(r, "data-marcar-enviada")[0];
   assert.notEqual(enviar.props.disabled, true);
   assert.equal(porData(r, "data-aviso-pdf").length, 0);

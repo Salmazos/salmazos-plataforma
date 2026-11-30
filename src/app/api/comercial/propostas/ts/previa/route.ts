@@ -4,7 +4,7 @@ import { exigirContextoPropostas } from "@/lib/propostasAcesso";
 import { carregarProposta, ehDonoDaProposta, podeVerProposta, previaTs } from "@/lib/propostaServico";
 
 // Prévia do cálculo da proposta de Terceirização para a tela: recebe o CONTEÚDO (serviços, postos, adicionais, benefícios...) e devolve a planilha calculada pelo
-// SERVIDOR, com os percentuais vigentes. NÃO grava nada. O vendedor recebe SÓ o preço mensal por posto e o total; custo e ganho vão apenas para gestor/diretoria. Mesmas regras da
+// SERVIDOR, com os percentuais vigentes. NÃO grava nada. O vendedor recebe SÓ o preço mensal de cada serviço e o total; custo e ganho vão apenas para gestor/diretoria. Mesmas regras da
 // criação: só quem pode escrever em Propostas e pode usar o TS. Na edição (proposta_id) vale o ganho e o preço manual já gravados, como no salvar. Fora isso, preço manual e ganho por proposta só de gestor/diretoria (403); sem ganho definido = 422.
 export async function POST(request: NextRequest) {
   const supabase = await createClient();

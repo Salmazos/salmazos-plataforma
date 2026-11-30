@@ -855,11 +855,11 @@ await caso("SIGILO (simulado com a chave do harness): o vendedor recebe SÓ o pr
     assert.deepEqual(Object.keys(planilha).sort(), ["servicos", "total_mensal_centavos", "total_mensal_extenso", "vigente_desde"], rotulo);
     for (const s of planilha.servicos) {
       assert.deepEqual(Object.keys(s).sort(), ["modo", "nome", "postos", "preco_centavos"], rotulo);
-      for (const p of s.postos) assert.ok(Object.keys(p).every((k) => ["funcao", "efetivos", "preco_posto_centavos"].includes(k)), `${rotulo}: ${Object.keys(p)}`);
+      for (const p of s.postos) assert.ok(Object.keys(p).every((k) => ["funcao", "efetivos"].includes(k)), `${rotulo}: ${Object.keys(p)}`);
     }
   };
 
-  // Detalhe do rascunho com preço manual: o vendedor vê o preço, sem o preço calculado por posto (revelaria o cálculo).
+  // Detalhe do rascunho com preço manual: o vendedor vê o preço do serviço e o total (nunca preço por posto).
   const dv = await detalhe(db, "u-v", id);
   assert.equal(dv.status, 200, JSON.stringify(dv.body));
   limpo(dv.body, "detalhe do rascunho");
@@ -873,10 +873,11 @@ await caso("SIGILO (simulado com a chave do harness): o vendedor recebe SÓ o pr
   assert.equal(de.body.planilhaTs.origem, "revisao");
   limpo(de.body, "detalhe com revisão");
   soPrecos(de.body.planilhaTs.planilha, "detalhe com revisão");
-  // Prévia, criação e situação. Sem preço manual, o vendedor recebe o preço mensal do posto e o total.
+  // Prévia, criação e situação. O vendedor recebe o preço mensal do serviço e o total.
   const pv = await previa(db, "u-v", conteudoTs());
   assert.equal(pv.status, 200); limpo(pv.body, "prévia"); soPrecos(pv.body.data.planilha, "prévia"); assert.ok(!("ganho" in pv.body.data));
-  assert.equal(pv.body.data.planilha.servicos[0].postos[0].preco_posto_centavos, PRECO);
+  assert.equal(pv.body.data.planilha.servicos[0].preco_centavos, PRECO);
+  assert.ok(!("preco_posto_centavos" in pv.body.data.planilha.servicos[0].postos[0]));
   assert.equal(pv.body.data.planilha.total_mensal_centavos, PRECO);
   const cr = await criar(db, "u-v", {}, EMP);
   assert.equal(cr.status, 201); limpo(cr.body, "criar");
@@ -956,7 +957,7 @@ await caso("PRÉVIA DA EDIÇÃO (vendedor): usa o ganho JÁ SALVO (prévia == to
   const p = await previa(db, "u-v", semOcultos(comGanho), { proposta_id: id, posicoes: [0] });
   assert.equal(p.status, 200, JSON.stringify(p.body));
   assert.equal(p.body.data.planilha.total_mensal_centavos, salvo, "prévia == total salvo");
-  assert.equal(p.body.data.planilha.servicos[0].postos[0].preco_posto_centavos, salvo);
+  assert.equal(p.body.data.planilha.servicos[0].preco_centavos, salvo);
   limpa(p); assert.doesNotMatch(JSON.stringify(p.body), /"[a-z_]*_bp"|Aprovada/);
   // Sem proposta_id é uma proposta nova: ganho padrão.
   assert.equal((await previa(db, "u-v", semOcultos(comGanho))).body.data.planilha.total_mensal_centavos, PRECO);

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { MAX_CLAUSULAS_ADICIONAIS, MAX_CLAUSULA_ADICIONAL } from "@/lib/propostaClausulas";
 import {
-  ESCALAS_TS, MAX_CLAUSULA_PADRAO_TS, MAX_CNPJ_TS, MAX_ENDERECO_TS, MAX_EQUIPAMENTOS_TS, MAX_ESCALA_TEXTO_TS, MAX_OBSERVACAO_TS, MAX_SERVICOS_TS, MAX_SUPERVISAO_TS,
+  DIAS_NO_MES_PADRAO_TS, ESCALAS_TS, MAX_CLAUSULA_PADRAO_TS, MAX_CNPJ_TS, MAX_ENDERECO_TS, MAX_EQUIPAMENTOS_TS, MAX_ESCALA_TEXTO_TS, MAX_OBSERVACAO_TS, MAX_POSTOS_TS, MAX_SERVICOS_TS, MAX_SUPERVISAO_TS,
   MAX_TEXTO_INTRODUTORIO_TS, MAX_ROTULO_TS, TEXTO_INTRODUTORIO_PADRAO_TS, TIPOS_ADICIONAL_TS, TIPOS_BENEFICIO_TS, VALIDADE_PADRAO_TS_DIAS, type ConteudoTs,
 } from "@/lib/propostaTs";
 import type { PreviaTs } from "@/lib/propostaServico";
@@ -15,24 +15,23 @@ import { PlanilhaTsView } from "@/components/propostas/PlanilhaTsView";
 import CampoMoeda from "@/components/ui/CampoMoeda";
 import { Aviso, btnSecundario, inputStyle, labelStyle, lerResposta } from "@/components/propostas/propostasUi";
 
-// Formulário da proposta de Terceirização. Cada POSTO da tela vira um serviço do tipo "postos" com um posto só (o schema aceita vários postos por serviço; esta tela não
-// os cria). Dinheiro fica em REAIS na tela e vai em CENTAVOS no envio; a tela não calcula nada: o valor vem da prévia do servidor.
+// Formulário da proposta de Terceirização: SERVIÇOS (nome, escopo, equipamentos, observação, preço manual) com um ou mais POSTOS cada um. Dinheiro fica em REAIS na tela e vai em CENTAVOS no envio; a tela não calcula nada: o valor vem da prévia do servidor.
 export const URL_CONFIGURAR_PERCENTUAIS_TS = "/painel/comercial/propostas?aba=percentuais-ts";
 export const AVISO_GANHO_ZERO = "Ganho zero: o preço será igual ao custo";
 export const MSG_JUSTIFICATIVA_GANHO = "Informe a justificativa para liberar o ganho abaixo do mínimo.";
 
 export interface AdicionalForm { tipo: string; rotulo: string; modo: "valor" | "percentual"; valor: number; percentual: string }
 export type QuemPagaForm = "salmazos" | "cliente";
-export interface BeneficioForm { tipo: string; rotulo: string; valor: number; quem_paga: QuemPagaForm }
+export interface BeneficioForm {
+  tipo: string; rotulo: string; valor: number; quem_paga: QuemPagaForm;
+  // Só na refeição: informada por dia, o SERVIDOR calcula o mensal.
+  modo?: "mes" | "dia"; valor_dia?: number; dias?: string;
+}
 export interface PostoForm {
-  kind: "posto";
-  nome: string; // serviço/função
-  escopo: string; // opcional
+  funcao: string;
   escala: string;
   escala_texto: string;
   horas_semanais: string; // informativa: sai na descrição do serviço no PDF
-  equipamentos: string; // lista livre do serviço, sai no PDF
-  observacao: string; // observação do serviço, sai no PDF
   horas_mensais: string;
   efetivos: string;
   salario: number;
@@ -43,13 +42,21 @@ export interface PostoForm {
   insumos: number; // por efetivo
   insumos_quem_paga: QuemPagaForm;
   operacao: number; // por efetivo
+}
+export interface ServicoForm {
+  kind: "servico";
+  nome: string;
+  escopo: string; // opcional
+  equipamentos: string; // lista livre, sai no PDF
+  observacao: string; // sai no PDF
   // Só da diretoria na tela. O preço manual viaja escondido para quem não é gestor, para a edição não apagar o que a diretoria definiu.
   preco_manual: number;
   justificativa_preco_manual: string;
+  postos: PostoForm[];
 }
-// Serviço que esta tela não sabe editar (serviço fechado ou com vários postos): fica guardado como veio e volta igual ao salvar.
+// Serviço que esta tela não sabe editar (serviço fechado, sem postos): fica guardado como veio e volta igual ao salvar.
 export interface BlocoForm { kind: "bloco"; servico: Record<string, unknown> }
-export type ItemForm = PostoForm | BlocoForm;
+export type ItemForm = ServicoForm | BlocoForm;
 export interface CamposTsForm {
   aos_cuidados: string;
   validade_dias: string;
@@ -69,14 +76,15 @@ export interface CamposTsForm {
 }
 
 export const postoTsNovo = (): PostoForm => ({
-  kind: "posto", nome: "", escopo: "", escala: "44h", escala_texto: "", horas_semanais: "44", equipamentos: "", observacao: "", horas_mensais: "220", efetivos: "1", salario: 0, adicionais: [], beneficios: [],
-  uniforme: 0, uniforme_quem_paga: "salmazos", insumos: 0, insumos_quem_paga: "salmazos", operacao: 0, preco_manual: 0, justificativa_preco_manual: "",
+  funcao: "", escala: "44h", escala_texto: "", horas_semanais: "44", horas_mensais: "220", efetivos: "1", salario: 0, adicionais: [], beneficios: [],
+  uniforme: 0, uniforme_quem_paga: "salmazos", insumos: 0, insumos_quem_paga: "salmazos", operacao: 0,
 });
+export const servicoTsNovo = (): ServicoForm => ({ kind: "servico", nome: "", escopo: "", equipamentos: "", observacao: "", preco_manual: 0, justificativa_preco_manual: "", postos: [postoTsNovo()] });
 
 export function camposTsPadrao(): CamposTsForm {
   return {
     cliente_cnpj: "", cliente_endereco: "", supervisao_tecnica: "", clausula_cobertura: true, clausulas_padrao: { ...CLAUSULAS_PADRAO_TS },
-    aos_cuidados: "", validade_dias: String(VALIDADE_PADRAO_TS_DIAS), itens: [postoTsNovo()], vencimentos_dias: "15, 30", antecedencia_dias: "5",
+    aos_cuidados: "", validade_dias: String(VALIDADE_PADRAO_TS_DIAS), itens: [servicoTsNovo()], vencimentos_dias: "15, 30", antecedencia_dias: "5",
     texto_introdutorio: TEXTO_INTRODUTORIO_PADRAO_TS, cargo_supervisao: "", clausulas_adicionais: [], ganho: null, justificativa_ganho: "",
   };
 }
@@ -96,29 +104,36 @@ function diasDoTexto(t: string): (number | null)[] {
 }
 
 type Cru = Record<string, any>;
-// Conteúdo gravado → formulário. Serviço de um posto vira posto da tela; o resto vira bloco preservado.
+function postoDeConteudo(po: Cru): PostoForm {
+  const mensais = typeof po.horas_mensais === "number" ? po.horas_mensais : 220;
+  return {
+    funcao: po.funcao ?? "", escala: po.escala ?? "44h", escala_texto: po.escala_texto ?? "",
+    // Sem o dado gravado o campo fica vazio: as horas semanais saem no PDF e não são deduzidas das mensais.
+    horas_semanais: typeof po.horas_semanais === "number" ? String(po.horas_semanais) : "", horas_mensais: String(mensais), efetivos: String(po.efetivos ?? 1), salario: reais(po.salario_centavos),
+    adicionais: ((po.adicionais ?? []) as Cru[]).map((a) => ({ tipo: a.tipo, rotulo: typeof a.rotulo === "string" ? a.rotulo : "", modo: a.modo === "percentual" ? "percentual" : "valor", valor: reais(a.valor_centavos), percentual: bpTexto(a.percentual_bp) })),
+    beneficios: ((po.beneficios ?? []) as Cru[]).map((b) => ({
+      tipo: b.tipo, rotulo: typeof b.rotulo === "string" ? b.rotulo : "", valor: reais(b.valor_centavos), quem_paga: quem(b.quem_paga),
+      ...(typeof b.valor_dia_centavos === "number" ? { modo: "dia" as const, valor_dia: reais(b.valor_dia_centavos), dias: String(b.dias_no_mes ?? DIAS_NO_MES_PADRAO_TS) } : {}),
+    })),
+    uniforme: reais(po.uniforme_epi_centavos), uniforme_quem_paga: quem(po.uniforme_epi_quem_paga),
+    insumos: reais(po.insumos_centavos), insumos_quem_paga: quem(po.insumos_quem_paga), operacao: reais(po.operacao_centavos),
+  };
+}
+// Conteúdo gravado → formulário. Serviço de postos (um ou vários) é editável; o serviço fechado vira bloco preservado.
 export function camposTsDeProposta(p: { aos_cuidados: string | null; validade_dias: number; conteudo: Partial<ConteudoTs> | null }): CamposTsForm {
   const c = (p.conteudo ?? {}) as Cru;
   const itens: ItemForm[] = ((c.servicos ?? []) as Cru[]).map((s): ItemForm => {
-    if (s.modo !== "postos" || !Array.isArray(s.postos) || s.postos.length !== 1) return { kind: "bloco", servico: s };
-    const po = s.postos[0] as Cru;
-    const mensais = typeof po.horas_mensais === "number" ? po.horas_mensais : 220;
+    if (s.modo !== "postos" || !Array.isArray(s.postos) || s.postos.length === 0) return { kind: "bloco", servico: s };
     return {
-      kind: "posto",
-      nome: s.nome ?? po.funcao ?? "", escopo: s.descricao ?? "", escala: po.escala ?? "44h", escala_texto: po.escala_texto ?? "",
-      // Sem o dado gravado o campo fica vazio: as horas semanais saem no PDF e não são deduzidas das mensais.
-      horas_semanais: typeof po.horas_semanais === "number" ? String(po.horas_semanais) : "", equipamentos: s.equipamentos ?? "", observacao: s.observacao ?? "", horas_mensais: String(mensais), efetivos: String(po.efetivos ?? 1), salario: reais(po.salario_centavos),
-      adicionais: ((po.adicionais ?? []) as Cru[]).map((a) => ({ tipo: a.tipo, rotulo: typeof a.rotulo === "string" ? a.rotulo : "", modo: a.modo === "percentual" ? "percentual" : "valor", valor: reais(a.valor_centavos), percentual: bpTexto(a.percentual_bp) })),
-      beneficios: ((po.beneficios ?? []) as Cru[]).map((b) => ({ tipo: b.tipo, rotulo: typeof b.rotulo === "string" ? b.rotulo : "", valor: reais(b.valor_centavos), quem_paga: quem(b.quem_paga) })),
-      uniforme: reais(po.uniforme_epi_centavos), uniforme_quem_paga: quem(po.uniforme_epi_quem_paga),
-      insumos: reais(po.insumos_centavos), insumos_quem_paga: quem(po.insumos_quem_paga), operacao: reais(po.operacao_centavos),
+      kind: "servico", nome: s.nome ?? "", escopo: s.descricao ?? "", equipamentos: s.equipamentos ?? "", observacao: s.observacao ?? "",
       preco_manual: reais(s.preco_manual_centavos), justificativa_preco_manual: s.justificativa_preco_manual ?? "",
+      postos: (s.postos as Cru[]).map(postoDeConteudo),
     };
   });
   return {
     aos_cuidados: p.aos_cuidados ?? "",
     validade_dias: String(p.validade_dias),
-    itens: itens.length > 0 ? itens : [postoTsNovo()],
+    itens: itens.length > 0 ? itens : [servicoTsNovo()],
     vencimentos_dias: (c.condicoes?.vencimentos_dias ?? [15, 30]).join(", "),
     antecedencia_dias: String(c.condicoes?.antecedencia_dias ?? 5),
     texto_introdutorio: c.texto_introdutorio ?? TEXTO_INTRODUTORIO_PADRAO_TS,
@@ -136,39 +151,60 @@ export function camposTsDeProposta(p: { aos_cuidados: string | null; validade_di
 
 // Posto com o mínimo para o servidor calcular (a prévia só leva os postos completos: um posto pela metade não derruba o cálculo dos outros).
 // Linha "Outro" já preenchida (valor/percentual) mas sem descrição: o posto ainda não está completo para a prévia.
-const rotuloOutroPendente = (x: { tipo: string; rotulo: string; valor?: number; percentual?: string; quem_paga?: QuemPagaForm }): boolean =>
+const rotuloOutroPendente = (x: { tipo: string; rotulo: string; valor?: number; valor_dia?: number; percentual?: string; quem_paga?: QuemPagaForm }): boolean =>
   x.tipo === "outro" && x.rotulo.trim() === "" && ((x.valor ?? 0) > 0 || (x.percentual ?? "").trim() !== "" || x.quem_paga === "cliente");
 
 export function postoTsPronto(p: PostoForm): boolean {
   const efetivos = inteiroOuNull(p.efetivos), mensais = inteiroOuNull(p.horas_mensais);
-  return p.nome.trim() !== "" && p.salario > 0 && efetivos !== null && efetivos >= 1 && mensais !== null && mensais >= 1 && (p.escala !== "outra" || p.escala_texto.trim() !== "") && !p.adicionais.some(rotuloOutroPendente) && !p.beneficios.some(rotuloOutroPendente);
+  return p.funcao.trim() !== "" && p.salario > 0 && efetivos !== null && efetivos >= 1 && mensais !== null && mensais >= 1 && (p.escala !== "outra" || p.escala_texto.trim() !== "") && !p.adicionais.some(rotuloOutroPendente) && !p.beneficios.some(rotuloOutroPendente);
+}
+// O que a prévia leva de um serviço: só os postos completos; sem nome ou sem nenhum posto completo, o serviço fica de fora.
+function paraPrevia(it: ItemForm): ItemForm | null {
+  if (it.kind === "bloco") return it;
+  const postos = it.postos.filter(postoTsPronto);
+  return it.nome.trim() !== "" && postos.length > 0 ? { ...it, postos } : null;
 }
 
 // O rótulo só viaja no tipo "outro"; vazio segue vazio para o servidor recusar com a mensagem certa.
 const rotuloOutro = (x: { tipo: string; rotulo: string }): { rotulo?: string } => (x.tipo === "outro" ? { rotulo: x.rotulo.trim() } : {});
+const porDia = (b: BeneficioForm): boolean => b.tipo === "refeicao" && b.modo === "dia";
 
-function servicoDoPosto(p: PostoForm, gestor: boolean) {
+function beneficioDoForm(b: BeneficioForm): Record<string, unknown>[] {
+  const base = { tipo: b.tipo, ...rotuloOutro(b), quem_paga: b.quem_paga };
+  if (porDia(b) && (b.valor_dia ?? 0) > 0) {
+    const digitado = (b.dias ?? "").trim();
+    // Em branco = o padrão; texto que não é número segue como está, para o servidor recusar.
+    return [{ ...base, valor_dia_centavos: centavos(b.valor_dia as number), dias_no_mes: digitado === "" ? DIAS_NO_MES_PADRAO_TS : inteiroOuNull(digitado) ?? digitado }];
+  }
+  const valor = porDia(b) ? 0 : b.valor;
+  // Do cliente entra mesmo sem valor: a proposta registra o que o cliente fornece. Linha da Salmazos sem valor é linha não preenchida.
+  return valor > 0 || b.quem_paga === "cliente" ? [{ ...base, valor_centavos: centavos(valor) }] : [];
+}
+
+function postoDoForm(p: PostoForm) {
   // Linha sem valor é linha que o vendedor não preencheu: sai da lista em vez de virar erro.
   const adicionais = p.adicionais.flatMap((a): Record<string, unknown>[] => {
     if (a.modo === "valor") return a.valor > 0 ? [{ tipo: a.tipo, ...rotuloOutro(a), modo: "valor" as const, valor_centavos: centavos(a.valor) }] : [];
     return a.percentual.trim() === "" ? [] : [{ tipo: a.tipo, ...rotuloOutro(a), modo: "percentual" as const, percentual_bp: percentualParaBp(a.percentual) }];
   });
-  // Do cliente entra mesmo sem valor: a proposta registra o que o cliente fornece.
-  const beneficios = p.beneficios.filter((b) => b.valor > 0 || b.quem_paga === "cliente").map((b) => ({ tipo: b.tipo, ...rotuloOutro(b), quem_paga: b.quem_paga, valor_centavos: centavos(b.valor) }));
+  return {
+    funcao: p.funcao.trim(), escala: p.escala, escala_texto: p.escala_texto.trim() || null, horas_semanais: inteiroOuNull(p.horas_semanais),
+    horas_mensais: inteiroOuNull(p.horas_mensais), efetivos: inteiroOuNull(p.efetivos), salario_centavos: centavos(p.salario),
+    adicionais, beneficios: p.beneficios.flatMap(beneficioDoForm), uniforme_epi_centavos: centavos(p.uniforme), uniforme_epi_quem_paga: p.uniforme_quem_paga,
+    insumos_centavos: centavos(p.insumos), insumos_quem_paga: p.insumos_quem_paga, operacao_centavos: centavos(p.operacao),
+  };
+}
+
+function servicoDoForm(s: ServicoForm, gestor: boolean) {
   return {
     modo: "postos" as const,
-    nome: p.nome.trim(),
-    descricao: p.escopo.trim() || null,
-    preco_manual_centavos: p.preco_manual > 0 ? centavos(p.preco_manual) : null,
-    equipamentos: p.equipamentos.trim() || null,
-    observacao: p.observacao.trim() || null,
-    ...(gestor ? { justificativa_preco_manual: p.justificativa_preco_manual.trim() || null } : {}),
-    postos: [{
-      funcao: p.nome.trim(), escala: p.escala, escala_texto: p.escala_texto.trim() || null, horas_semanais: inteiroOuNull(p.horas_semanais),
-      horas_mensais: inteiroOuNull(p.horas_mensais), efetivos: inteiroOuNull(p.efetivos), salario_centavos: centavos(p.salario),
-      adicionais, beneficios, uniforme_epi_centavos: centavos(p.uniforme), uniforme_epi_quem_paga: p.uniforme_quem_paga,
-      insumos_centavos: centavos(p.insumos), insumos_quem_paga: p.insumos_quem_paga, operacao_centavos: centavos(p.operacao),
-    }],
+    nome: s.nome.trim(),
+    descricao: s.escopo.trim() || null,
+    preco_manual_centavos: s.preco_manual > 0 ? centavos(s.preco_manual) : null,
+    equipamentos: s.equipamentos.trim() || null,
+    observacao: s.observacao.trim() || null,
+    ...(gestor ? { justificativa_preco_manual: s.justificativa_preco_manual.trim() || null } : {}),
+    postos: s.postos.map(postoDoForm),
   };
 }
 
@@ -178,7 +214,7 @@ export function conteudoTsDoForm(f: CamposTsForm, opcoes: { gestor: boolean; ite
   const base = {
     texto_introdutorio: f.texto_introdutorio.trim(),
     cargo_supervisao: f.cargo_supervisao.trim() || null,
-    servicos: (opcoes.itens ?? f.itens).map((it) => (it.kind === "bloco" ? it.servico : servicoDoPosto(it, opcoes.gestor))),
+    servicos: (opcoes.itens ?? f.itens).map((it) => (it.kind === "bloco" ? it.servico : servicoDoForm(it, opcoes.gestor))),
     condicoes: { vencimentos_dias: diasDoTexto(f.vencimentos_dias), antecedencia_dias: antecedencia === "" ? null : Number(antecedencia) },
     clausulas_adicionais: f.clausulas_adicionais.map((c) => c.trim()).filter(Boolean),
     cliente_cnpj: f.cliente_cnpj.trim() || null,
@@ -217,8 +253,8 @@ export function bloqueioTs(f: CamposTsForm, e: EstadoPreviaTs, gestor: boolean):
 
 // Pede ao servidor o cálculo do que está preenchido (uma chamada por pausa na digitação) e DESCARTA a resposta que chega atrasada: só vale a da última digitação.
 export function usePreviaTs(f: CamposTsForm, gestor: boolean, propostaId?: string): EstadoPreviaTs {
-  const completos = f.itens.map((it, i) => (it.kind === "bloco" || postoTsPronto(it) ? i : -1)).filter((i) => i >= 0);
-  const chave = completos.length === 0 ? "" : JSON.stringify({ mapa: completos, conteudo: conteudoTsDoForm(f, { gestor, itens: completos.map((i) => f.itens[i]) }) });
+  const completos = f.itens.flatMap((it, i) => { const item = paraPrevia(it); return item ? [{ i, item }] : []; });
+  const chave = completos.length === 0 ? "" : JSON.stringify({ mapa: completos.map((c) => c.i), conteudo: conteudoTsDoForm(f, { gestor, itens: completos.map((c) => c.item) }) });
   const [estado, setEstado] = useState<EstadoPreviaTs>(PREVIA_VAZIA);
   useEffect(() => {
     if (chave === "") { setEstado(PREVIA_VAZIA); return; }
@@ -270,7 +306,8 @@ const moedaStyle: React.CSSProperties = { ...inputStyle, width: "100%", boxSizin
 export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [], contatoId = "", onContato, desabilitado, onPrevia, propostaId }: Props) {
   const estado = usePreviaTs(valor, gestor, propostaId);
   useEffect(() => { onPrevia?.(estado); }, [estado, onPrevia]);
-  const [removendo, setRemovendo] = useState<number | null>(null);
+  // "s2" = confirmando a remoção do serviço 2; "p2-1" = do posto 2 do serviço 1.
+  const [removendo, setRemovendo] = useState<string | null>(null);
   // Ganho padrão vigente, só para o gestor (a rota é fechada aos demais): é o que o campo mostra enquanto ninguém digita outro.
   const [ganhoPadrao, setGanhoPadrao] = useState<number | null>(null);
   useEffect(() => {
@@ -288,13 +325,25 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
     return () => { ativo = false; };
   }, [gestor]);
 
-  const set = (k: "cliente_cnpj" | "cliente_endereco" | "supervisao_tecnica" | "aos_cuidados" | "validade_dias" | "vencimentos_dias" | "antecedencia_dias" | "texto_introdutorio" | "cargo_supervisao" | "justificativa_ganho") => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...valor, [k]: e.target.value });
-  const setItem = (i: number, parte: Partial<PostoForm>) => onChange({ ...valor, itens: valor.itens.map((it, k) => (k === i && it.kind === "posto" ? { ...it, ...parte } : it)) });
+  const set = (k: "cliente_cnpj" | "cliente_endereco" | "supervisao_tecnica" | "aos_cuidados" | "validade_dias" | "texto_introdutorio" | "cargo_supervisao" | "justificativa_ganho") => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...valor, [k]: e.target.value });
+  const setServico = (i: number, parte: Partial<ServicoForm>) => onChange({ ...valor, itens: valor.itens.map((it, k) => (k === i && it.kind === "servico" ? { ...it, ...parte } : it)) });
+  const setPostos = (i: number, mudar: (postos: PostoForm[]) => PostoForm[]) => onChange({ ...valor, itens: valor.itens.map((it, k) => (k === i && it.kind === "servico" ? { ...it, postos: mudar(it.postos) } : it)) });
+  const setPosto = (i: number, k: number, parte: Partial<PostoForm>) => setPostos(i, (postos) => postos.map((p, j) => (j === k ? { ...p, ...parte } : p)));
   const noLimite = valor.itens.length >= MAX_SERVICOS_TS;
   const abaixoDoMinimo = estado.previa?.ganho?.abaixo ?? [];
   const exigeJustificativa = gestor && estado.previa?.ganho?.exige_justificativa === true;
   const semPercentuais = estado.status === 422 && /percentua/i.test(estado.erro ?? "");
   const ganhoMostrado = valor.ganho ?? bpTexto(ganhoPadrao ?? estado.previa?.planilha.ganho_padrao_bp);
+  // Remover pede confirmação; o último serviço da proposta e o último posto de um serviço não saem.
+  const botaoRemover = (chave: string, alvo: string, bloqueado: boolean, motivo: string, remover: () => void) => removendo === chave ? (
+    <>
+      <span style={{ fontSize: 13, color: "#B91C1C" }}>Remover o {alvo}?</span>
+      <button type="button" aria-label={`Confirmar remoção do ${alvo}`} style={{ ...btnMini, color: "#B91C1C" }} onClick={() => { remover(); setRemovendo(null); }}>Sim, remover</button>
+      <button type="button" aria-label={`Manter o ${alvo}`} style={btnMini} onClick={() => setRemovendo(null)}>Manter</button>
+    </>
+  ) : (
+    <button type="button" aria-label={`Remover ${alvo}`} title={bloqueado ? motivo : `Remover ${alvo}`} disabled={bloqueado} style={{ ...btnMini, color: "#B91C1C" }} onClick={() => setRemovendo(chave)}>✕ Remover</button>
+  );
   const seletorQuemPaga = (atual: QuemPagaForm, rotulo: string, campo: string, mudar: (q: QuemPagaForm) => void) => (
     <select style={inputStyle} value={atual} disabled={desabilitado} aria-label={rotulo} data-quem-paga={campo} onChange={(e) => mudar(e.target.value === "cliente" ? "cliente" : "salmazos")}>
       <option value="salmazos">Quem paga: Salmazos</option>
@@ -340,160 +389,198 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
       </div>
 
       <div>
-        <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 4 }}>Postos</div>
+        <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 4 }}>Serviços e postos</div>
         <div style={{ fontSize: 12, color: "#6B7280", marginBottom: 8 }}>
-          Uma proposta pode ter de 1 a {MAX_SERVICOS_TS} postos. O valor de cada posto aparece logo abaixo, calculado pelo sistema.
+          De 1 a {MAX_SERVICOS_TS} serviços (ex.: Limpeza, Controle de acesso), cada um com de 1 a {MAX_POSTOS_TS} postos. O valor de cada serviço aparece mais abaixo, calculado pelo sistema.
         </div>
         {valor.itens.map((it, i) => it.kind === "bloco" ? (
-          <div key={i} data-posto-form={i} data-bloco style={{ border: "1px dashed #D1D5DB", borderRadius: 10, padding: 12, marginBottom: 10, background: "#F9FAFB", fontSize: 13, color: "#374151" }}>
-            <strong>{String(it.servico.nome ?? `Item ${i + 1}`)}</strong> — {it.servico.modo === "fechado" ? "serviço fechado" : "serviço com mais de um posto"}: esta tela não edita este item; ele é mantido como está ao salvar.
+          <div key={i} data-servico-form={i} data-bloco style={{ border: "1px dashed #D1D5DB", borderRadius: 10, padding: 12, marginBottom: 10, background: "#F9FAFB", fontSize: 13, color: "#374151" }}>
+            <strong>{String(it.servico.nome ?? `Item ${i + 1}`)}</strong> — serviço fechado: esta tela não edita este item; ele é mantido como está ao salvar.
           </div>
         ) : (
-          <div key={i} data-posto-form={i} style={{ border: "1px solid #E5E7EB", borderRadius: 10, padding: 12, marginBottom: 10, background: "#FAFAFA" }}>
+          <div key={i} data-servico-form={i} style={{ border: "2px solid #E5E7EB", borderRadius: 12, padding: 12, marginBottom: 14 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
-              <strong style={{ fontSize: 14 }}>Posto {i + 1}</strong>
-              {!desabilitado && (
-                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <button type="button" aria-label={`Duplicar posto ${i + 1}`} style={btnMini} disabled={noLimite}
-                    onClick={() => onChange({ ...valor, itens: [...valor.itens.slice(0, i + 1), structuredClone(it), ...valor.itens.slice(i + 1)] })}>Duplicar</button>
-                  {removendo === i ? (
-                    <>
-                      <span style={{ fontSize: 13, color: "#B91C1C" }}>Remover o posto {i + 1}?</span>
-                      <button type="button" aria-label={`Confirmar remoção do posto ${i + 1}`} style={{ ...btnMini, color: "#B91C1C" }}
-                        onClick={() => { onChange({ ...valor, itens: valor.itens.filter((_, k) => k !== i) }); setRemovendo(null); }}>Sim, remover</button>
-                      <button type="button" aria-label="Manter o posto" style={btnMini} onClick={() => setRemovendo(null)}>Manter</button>
-                    </>
-                  ) : (
-                    <button type="button" aria-label={`Remover posto ${i + 1}`} title={valor.itens.length <= 1 ? "A proposta precisa de pelo menos um posto" : "Remover posto"} disabled={valor.itens.length <= 1}
-                      style={{ ...btnMini, color: "#B91C1C" }} onClick={() => setRemovendo(i)}>✕ Remover</button>
+              <strong style={{ fontSize: 15 }}>Serviço {i + 1}</strong>
+              {!desabilitado && <div style={{ display: "flex", gap: 6, alignItems: "center" }}>{botaoRemover(`s${i}`, `serviço ${i + 1}`, valor.itens.length <= 1, "A proposta precisa de pelo menos um serviço", () => onChange({ ...valor, itens: valor.itens.filter((_, j) => j !== i) }))}</div>}
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 10, marginBottom: 10 }}>
+              <div>
+                <label style={labelStyle}>Nome do serviço *</label>
+                <input style={inputStyle} value={it.nome} maxLength={120} disabled={desabilitado} data-campo="nome_servico" placeholder="Ex.: Limpeza" onChange={(e) => setServico(i, { nome: e.target.value })} />
+                <div style={ajuda}>Vira o título do bloco no PDF.</div>
+              </div>
+              <div><label style={labelStyle}>Escopo (opcional)</label><input style={inputStyle} value={it.escopo} maxLength={300} disabled={desabilitado} data-campo="escopo" placeholder="Ex.: limpeza geral da unidade" onChange={(e) => setServico(i, { escopo: e.target.value })} /></div>
+            </div>
+
+            {it.postos.map((p, k) => (
+              <div key={k} data-posto-form={`${i}-${k}`} style={{ border: "1px solid #E5E7EB", borderRadius: 10, padding: 12, marginBottom: 10, background: "#FAFAFA" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 8, flexWrap: "wrap" }}>
+                  <strong style={{ fontSize: 14 }}>Posto {k + 1}</strong>
+                  {!desabilitado && (
+                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                      <button type="button" aria-label={`Duplicar posto ${k + 1} do serviço ${i + 1}`} style={btnMini} disabled={it.postos.length >= MAX_POSTOS_TS}
+                        onClick={() => setPostos(i, (postos) => [...postos.slice(0, k + 1), structuredClone(p), ...postos.slice(k + 1)])}>Duplicar</button>
+                      {botaoRemover(`p${i}-${k}`, `posto ${k + 1} do serviço ${i + 1}`, it.postos.length <= 1, "O serviço precisa de pelo menos um posto", () => setPostos(i, (postos) => postos.filter((_, j) => j !== k)))}
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
-              <div><label style={labelStyle}>Serviço / função *</label><input style={inputStyle} value={it.nome} maxLength={100} disabled={desabilitado} placeholder="Ex.: Auxiliar de Limpeza" onChange={(e) => setItem(i, { nome: e.target.value })} /></div>
-              <div><label style={labelStyle}>Escopo (opcional)</label><input style={inputStyle} value={it.escopo} maxLength={300} disabled={desabilitado} placeholder="Ex.: limpeza geral da unidade" onChange={(e) => setItem(i, { escopo: e.target.value })} /></div>
-              <div>
-                <label style={labelStyle}>Efetivos *</label>
-                <input style={inputStyle} inputMode="numeric" value={it.efetivos} disabled={desabilitado} data-campo="efetivos" onChange={(e) => setItem(i, { efetivos: e.target.value })} />
-                <div style={ajuda}>Quantas pessoas neste posto.</div>
-              </div>
-              <div>
-                <label style={labelStyle}>Escala *</label>
-                <select style={inputStyle} value={it.escala} disabled={desabilitado} onChange={(e) => setItem(i, { escala: e.target.value, ...(e.target.value !== "44h" && it.horas_semanais === "44" ? { horas_semanais: "" } : {}) })}>
-                  {ESCALAS_TS.map((e) => <option key={e.codigo} value={e.codigo}>{e.rotulo}</option>)}
-                </select>
-              </div>
-              <div>
-                <label style={labelStyle}>{it.escala === "outra" ? "Descrição da escala *" : "Detalhe da escala (opcional)"}</label>
-                <input style={inputStyle} value={it.escala_texto} maxLength={MAX_ESCALA_TEXTO_TS} disabled={desabilitado} data-campo="escala_texto" placeholder="Ex.: 12x36, segunda a domingo" onChange={(e) => setItem(i, { escala_texto: e.target.value })} />
-                <div style={ajuda}>Quando preenchido, é o que sai no PDF.</div>
-              </div>
-              <div>
-                <label style={labelStyle}>Horas semanais</label>
-                <input style={inputStyle} inputMode="numeric" value={it.horas_semanais} disabled={desabilitado} data-campo="horas_semanais"
-                  onChange={(e) => {
-                    const n = inteiroOuNull(e.target.value);
-                    setItem(i, { horas_semanais: e.target.value, ...(n !== null && n > 0 ? { horas_mensais: String(n * 5) } : {}) });
-                  }} />
-                <div style={ajuda}>Não entra no cálculo; sai na descrição do serviço no PDF. Vazio = não cita horas.</div>
-              </div>
-              <div>
-                <label style={labelStyle}>Horas mensais *</label>
-                <input style={inputStyle} inputMode="numeric" value={it.horas_mensais} disabled={desabilitado} data-campo="horas_mensais" onChange={(e) => setItem(i, { horas_mensais: e.target.value })} />
-                <div style={ajuda}>Informativa: sugerida como semanais × 5; pode ajustar.</div>
-              </div>
-              <div>
-                <label style={labelStyle}>Salário *</label>
-                <CampoMoeda value={it.salario || null} onChange={(v) => setItem(i, { salario: v })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
-                <div style={ajuda}>Por efetivo, por mês.</div>
-              </div>
-            </div>
-
-            <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Adicionais e horas extras</div>
-              {it.adicionais.map((a, k) => (
-                <div key={k} data-adicional={k} style={{ display: "grid", gridTemplateColumns: "minmax(150px, 1fr) 130px minmax(120px, 1fr) auto", gap: 8, alignItems: "end", marginBottom: 6 }}>
-                  <select style={inputStyle} value={a.tipo} disabled={desabilitado} aria-label={`Tipo do adicional ${k + 1}`}
-                    onChange={(e) => setItem(i, { adicionais: it.adicionais.map((x, j) => (j === k ? { ...x, tipo: e.target.value } : x)) })}>
-                    {TIPOS_ADICIONAL_TS.map((t) => <option key={t.codigo} value={t.codigo}>{t.rotulo}</option>)}
-                  </select>
-                  <select style={inputStyle} value={a.modo} disabled={desabilitado} aria-label={`Forma do adicional ${k + 1}`}
-                    onChange={(e) => setItem(i, { adicionais: it.adicionais.map((x, j) => (j === k ? { ...x, modo: e.target.value as "valor" | "percentual" } : x)) })}>
-                    <option value="valor">Valor (R$)</option>
-                    <option value="percentual">% do salário</option>
-                  </select>
-                  {a.modo === "valor" ? (
-                    <CampoMoeda value={a.valor || null} onChange={(v) => setItem(i, { adicionais: it.adicionais.map((x, j) => (j === k ? { ...x, valor: v } : x)) })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
-                  ) : (
-                    <input style={inputStyle} inputMode="decimal" value={a.percentual} placeholder="Ex.: 20" disabled={desabilitado} aria-label={`Percentual do adicional ${k + 1}`}
-                      onChange={(e) => setItem(i, { adicionais: it.adicionais.map((x, j) => (j === k ? { ...x, percentual: e.target.value } : x)) })} />
-                  )}
-                  {!desabilitado && <button type="button" style={{ ...btnMini, color: "#B91C1C" }} aria-label={`Remover adicional ${k + 1}`} onClick={() => setItem(i, { adicionais: it.adicionais.filter((_, j) => j !== k) })}>✕</button>}
-                  {a.tipo === "outro" && (
-                    <input data-rotulo-adicional={k} style={{ ...inputStyle, gridColumn: "1 / -1" }} value={a.rotulo} maxLength={MAX_ROTULO_TS} disabled={desabilitado} placeholder="Descreva o adicional (ex.: Adicional de risco)" aria-label={`Descrição do adicional ${k + 1}`}
-                      onChange={(e) => setItem(i, { adicionais: it.adicionais.map((x, j) => (j === k ? { ...x, rotulo: e.target.value } : x)) })} />
-                  )}
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
+                  <div><label style={labelStyle}>Função *</label><input style={inputStyle} value={p.funcao} maxLength={100} disabled={desabilitado} data-campo="funcao" placeholder="Ex.: Auxiliar de Limpeza" onChange={(e) => setPosto(i, k, { funcao: e.target.value })} /></div>
+                <div>
+                  <label style={labelStyle}>Efetivos *</label>
+                  <input style={inputStyle} inputMode="numeric" value={p.efetivos} disabled={desabilitado} data-campo="efetivos" onChange={(e) => setPosto(i, k, { efetivos: e.target.value })} />
+                  <div style={ajuda}>Quantas pessoas neste posto.</div>
                 </div>
-              ))}
-              {!desabilitado && <button type="button" style={btnMini} onClick={() => setItem(i, { adicionais: [...it.adicionais, { tipo: TIPOS_ADICIONAL_TS[0].codigo, rotulo: "", modo: "valor", valor: 0, percentual: "" }] })}>+ Adicionar adicional ou hora extra</button>}
-              <div style={ajuda}>Compõem a remuneração. Linhas sem valor são ignoradas.</div>
-            </div>
-
-            <div style={{ marginTop: 12 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Benefícios</div>
-              {it.beneficios.map((b, k) => (
-                <div key={k} data-beneficio={k} style={{ display: "grid", gridTemplateColumns: "minmax(150px, 1fr) minmax(120px, 1fr) minmax(170px, 200px) auto", gap: 8, alignItems: "end", marginBottom: 6 }}>
-                  <select style={inputStyle} value={b.tipo} disabled={desabilitado} aria-label={`Tipo do benefício ${k + 1}`}
-                    onChange={(e) => setItem(i, { beneficios: it.beneficios.map((x, j) => (j === k ? { ...x, tipo: e.target.value } : x)) })}>
-                    {TIPOS_BENEFICIO_TS.map((t) => <option key={t.codigo} value={t.codigo}>{t.rotulo}</option>)}
+                <div>
+                  <label style={labelStyle}>Escala *</label>
+                  <select style={inputStyle} value={p.escala} disabled={desabilitado} onChange={(e) => setPosto(i, k, { escala: e.target.value, ...(e.target.value !== "44h" && p.horas_semanais === "44" ? { horas_semanais: "" } : {}) })}>
+                    {ESCALAS_TS.map((e) => <option key={e.codigo} value={e.codigo}>{e.rotulo}</option>)}
                   </select>
-                  <CampoMoeda value={b.valor || null} onChange={(v) => setItem(i, { beneficios: it.beneficios.map((x, j) => (j === k ? { ...x, valor: v } : x)) })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
-                  {seletorQuemPaga(b.quem_paga, `Quem paga o benefício ${k + 1}`, `beneficio-${k}`, (q) => setItem(i, { beneficios: it.beneficios.map((x, j) => (j === k ? { ...x, quem_paga: q } : x)) }))}
-                  {!desabilitado && <button type="button" style={{ ...btnMini, color: "#B91C1C" }} aria-label={`Remover benefício ${k + 1}`} onClick={() => setItem(i, { beneficios: it.beneficios.filter((_, j) => j !== k) })}>✕</button>}
-                  {b.tipo === "outro" && (
-                    <input data-rotulo-beneficio={k} style={{ ...inputStyle, gridColumn: "1 / -1" }} value={b.rotulo} maxLength={MAX_ROTULO_TS} disabled={desabilitado} placeholder="Descreva o benefício (ex.: Plano odontológico)" aria-label={`Descrição do benefício ${k + 1}`}
-                      onChange={(e) => setItem(i, { beneficios: it.beneficios.map((x, j) => (j === k ? { ...x, rotulo: e.target.value } : x)) })} />
-                  )}
                 </div>
-              ))}
-              {!desabilitado && <button type="button" style={btnMini} onClick={() => setItem(i, { beneficios: [...it.beneficios, { tipo: TIPOS_BENEFICIO_TS[0].codigo, rotulo: "", valor: 0, quem_paga: "salmazos" }] })}>+ Adicionar benefício</button>}
-              <div style={ajuda}>Valor mensal por efetivo. Do cliente: não entra no custo e fica registrado como fornecido pelo cliente. Linha da Salmazos sem valor é ignorada.</div>
-            </div>
+                <div>
+                  <label style={labelStyle}>{p.escala === "outra" ? "Descrição da escala *" : "Detalhe da escala (opcional)"}</label>
+                  <input style={inputStyle} value={p.escala_texto} maxLength={MAX_ESCALA_TEXTO_TS} disabled={desabilitado} data-campo="escala_texto" placeholder="Ex.: 12x36, segunda a domingo" onChange={(e) => setPosto(i, k, { escala_texto: e.target.value })} />
+                  <div style={ajuda}>Quando preenchido, é o que sai no PDF.</div>
+                </div>
+                <div>
+                  <label style={labelStyle}>Horas semanais</label>
+                  <input style={inputStyle} inputMode="numeric" value={p.horas_semanais} disabled={desabilitado} data-campo="horas_semanais"
+                    onChange={(e) => {
+                      const n = inteiroOuNull(e.target.value);
+                      setPosto(i, k, { horas_semanais: e.target.value, ...(n !== null && n > 0 ? { horas_mensais: String(n * 5) } : {}) });
+                    }} />
+                  <div style={ajuda}>Não entra no cálculo; sai na descrição do serviço no PDF. Vazio = não cita horas.</div>
+                </div>
+                <div>
+                  <label style={labelStyle}>Horas mensais *</label>
+                  <input style={inputStyle} inputMode="numeric" value={p.horas_mensais} disabled={desabilitado} data-campo="horas_mensais" onChange={(e) => setPosto(i, k, { horas_mensais: e.target.value })} />
+                  <div style={ajuda}>Informativa: sugerida como semanais × 5; pode ajustar.</div>
+                </div>
+                <div>
+                  <label style={labelStyle}>Salário *</label>
+                  <CampoMoeda value={p.salario || null} onChange={(v) => setPosto(i, k, { salario: v })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
+                  <div style={ajuda}>Por efetivo, por mês.</div>
+                </div>
+              </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, marginTop: 12 }}>
-              <div>
-                <label style={labelStyle}>Uniforme / EPI</label>
-                <CampoMoeda value={it.uniforme || null} onChange={(v) => setItem(i, { uniforme: v })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
-                <div style={{ marginTop: 6 }}>{seletorQuemPaga(it.uniforme_quem_paga, "Quem paga o uniforme/EPI", "uniforme", (q) => setItem(i, { uniforme_quem_paga: q }))}</div>
-                <div style={ajuda}>Por efetivo, por mês.</div>
+              <div style={{ marginTop: 12 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Adicionais e horas extras</div>
+                {p.adicionais.map((a, m) => (
+                  <div key={m} data-adicional={m} style={{ display: "grid", gridTemplateColumns: "minmax(150px, 1fr) 130px minmax(120px, 1fr) auto", gap: 8, alignItems: "end", marginBottom: 6 }}>
+                    <select style={inputStyle} value={a.tipo} disabled={desabilitado} aria-label={`Tipo do adicional ${m + 1}`}
+                      onChange={(e) => setPosto(i, k, { adicionais: p.adicionais.map((x, j) => (j === m ? { ...x, tipo: e.target.value } : x)) })}>
+                      {TIPOS_ADICIONAL_TS.map((t) => <option key={t.codigo} value={t.codigo}>{t.rotulo}</option>)}
+                    </select>
+                    <select style={inputStyle} value={a.modo} disabled={desabilitado} aria-label={`Forma do adicional ${m + 1}`}
+                      onChange={(e) => setPosto(i, k, { adicionais: p.adicionais.map((x, j) => (j === m ? { ...x, modo: e.target.value as "valor" | "percentual" } : x)) })}>
+                      <option value="valor">Valor (R$)</option>
+                      <option value="percentual">% do salário</option>
+                    </select>
+                    {a.modo === "valor" ? (
+                      <CampoMoeda value={a.valor || null} onChange={(v) => setPosto(i, k, { adicionais: p.adicionais.map((x, j) => (j === m ? { ...x, valor: v } : x)) })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
+                    ) : (
+                      <input style={inputStyle} inputMode="decimal" value={a.percentual} placeholder="Ex.: 20" disabled={desabilitado} aria-label={`Percentual do adicional ${m + 1}`}
+                        onChange={(e) => setPosto(i, k, { adicionais: p.adicionais.map((x, j) => (j === m ? { ...x, percentual: e.target.value } : x)) })} />
+                    )}
+                    {!desabilitado && <button type="button" style={{ ...btnMini, color: "#B91C1C" }} aria-label={`Remover adicional ${m + 1}`} onClick={() => setPosto(i, k, { adicionais: p.adicionais.filter((_, j) => j !== m) })}>✕</button>}
+                    {a.tipo === "outro" && (
+                      <input data-rotulo-adicional={m} style={{ ...inputStyle, gridColumn: "1 / -1" }} value={a.rotulo} maxLength={MAX_ROTULO_TS} disabled={desabilitado} placeholder="Descreva o adicional (ex.: Adicional de risco)" aria-label={`Descrição do adicional ${m + 1}`}
+                        onChange={(e) => setPosto(i, k, { adicionais: p.adicionais.map((x, j) => (j === m ? { ...x, rotulo: e.target.value } : x)) })} />
+                    )}
+                  </div>
+                ))}
+                {!desabilitado && <button type="button" style={btnMini} onClick={() => setPosto(i, k, { adicionais: [...p.adicionais, { tipo: TIPOS_ADICIONAL_TS[0].codigo, rotulo: "", modo: "valor", valor: 0, percentual: "" }] })}>+ Adicionar adicional ou hora extra</button>}
+                <div style={ajuda}>Compõem a remuneração. Linhas sem valor são ignoradas.</div>
               </div>
-              <div>
-                <label style={labelStyle}>Insumos</label>
-                <CampoMoeda value={it.insumos || null} onChange={(v) => setItem(i, { insumos: v })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
-                <div style={{ marginTop: 6 }}>{seletorQuemPaga(it.insumos_quem_paga, "Quem paga os insumos", "insumos", (q) => setItem(i, { insumos_quem_paga: q }))}</div>
-                <div style={ajuda}>Produtos e equipamentos, por efetivo.</div>
+
+              <div style={{ marginTop: 12 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 4 }}>Benefícios</div>
+                {p.beneficios.map((b, m) => (
+                  <div key={m} data-beneficio={m} style={{ display: "grid", gridTemplateColumns: "minmax(150px, 1fr) minmax(120px, 1fr) minmax(170px, 200px) auto", gap: 8, alignItems: "end", marginBottom: 6 }}>
+                    <select style={inputStyle} value={b.tipo} disabled={desabilitado} aria-label={`Tipo do benefício ${m + 1}`}
+                      onChange={(e) => setPosto(i, k, { beneficios: p.beneficios.map((x, j) => (j === m ? { ...x, tipo: e.target.value } : x)) })}>
+                      {TIPOS_BENEFICIO_TS.map((t) => <option key={t.codigo} value={t.codigo}>{t.rotulo}</option>)}
+                    </select>
+                    {b.tipo === "refeicao" && b.modo === "dia" ? (
+                      <CampoMoeda value={b.valor_dia || null} onChange={(v) => setPosto(i, k, { beneficios: p.beneficios.map((x, j) => (j === m ? { ...x, valor_dia: v } : x)) })} placeholder="R$ por dia" disabled={desabilitado} style={moedaStyle} />
+                    ) : (
+                      <CampoMoeda value={b.valor || null} onChange={(v) => setPosto(i, k, { beneficios: p.beneficios.map((x, j) => (j === m ? { ...x, valor: v } : x)) })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
+                    )}
+                    {seletorQuemPaga(b.quem_paga, `Quem paga o benefício ${m + 1}`, `beneficio-${m}`, (q) => setPosto(i, k, { beneficios: p.beneficios.map((x, j) => (j === m ? { ...x, quem_paga: q } : x)) }))}
+                    {!desabilitado && <button type="button" style={{ ...btnMini, color: "#B91C1C" }} aria-label={`Remover benefício ${m + 1}`} onClick={() => setPosto(i, k, { beneficios: p.beneficios.filter((_, j) => j !== m) })}>✕</button>}
+                    {b.tipo === "refeicao" && (
+                      <div style={{ gridColumn: "1 / -1", display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", fontSize: 13 }}>
+                        <select style={{ ...inputStyle, width: "auto" }} value={b.modo ?? "mes"} disabled={desabilitado} aria-label={`Forma da refeição ${m + 1}`} data-modo-refeicao={m}
+                          onChange={(e) => setPosto(i, k, { beneficios: p.beneficios.map((x, j) => (j === m ? { ...x, modo: e.target.value === "dia" ? "dia" : "mes", dias: x.dias ?? String(DIAS_NO_MES_PADRAO_TS) } : x)) })}>
+                          <option value="mes">Valor por mês</option>
+                          <option value="dia">Valor por dia</option>
+                        </select>
+                        {b.modo === "dia" && (
+                          <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                            Dias no mês
+                            <input style={{ ...inputStyle, width: 70 }} inputMode="numeric" value={b.dias ?? String(DIAS_NO_MES_PADRAO_TS)} disabled={desabilitado} data-campo="dias_no_mes"
+                              onChange={(e) => setPosto(i, k, { beneficios: p.beneficios.map((x, j) => (j === m ? { ...x, dias: e.target.value } : x)) })} />
+                          </label>
+                        )}
+                        {b.modo === "dia" && <span style={{ color: "#6B7280", fontSize: 12 }}>O sistema calcula o mensal (por dia × dias).</span>}
+                      </div>
+                    )}
+                    {b.tipo === "outro" && (
+                      <input data-rotulo-beneficio={m} style={{ ...inputStyle, gridColumn: "1 / -1" }} value={b.rotulo} maxLength={MAX_ROTULO_TS} disabled={desabilitado} placeholder="Descreva o benefício (ex.: Plano odontológico)" aria-label={`Descrição do benefício ${m + 1}`}
+                        onChange={(e) => setPosto(i, k, { beneficios: p.beneficios.map((x, j) => (j === m ? { ...x, rotulo: e.target.value } : x)) })} />
+                    )}
+                  </div>
+                ))}
+                {!desabilitado && <button type="button" style={btnMini} onClick={() => setPosto(i, k, { beneficios: [...p.beneficios, { tipo: TIPOS_BENEFICIO_TS[0].codigo, rotulo: "", valor: 0, quem_paga: "salmazos" }] })}>+ Adicionar benefício</button>}
+                <div style={ajuda}>Valor mensal por efetivo (refeição também pode ser por dia). Do cliente: não entra no custo e fica registrado como fornecido pelo cliente. Linha da Salmazos sem valor é ignorada.</div>
               </div>
-              <div>
-                <label style={labelStyle}>Operação</label>
-                <CampoMoeda value={it.operacao || null} onChange={(v) => setItem(i, { operacao: v })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
-                <div style={ajuda}>Custo de operação/supervisão por efetivo. Sempre entra no custo.</div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10, marginTop: 12 }}>
+                <div>
+                  <label style={labelStyle}>Uniforme / EPI</label>
+                  <CampoMoeda value={p.uniforme || null} onChange={(v) => setPosto(i, k, { uniforme: v })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
+                  <div style={{ marginTop: 6 }}>{seletorQuemPaga(p.uniforme_quem_paga, "Quem paga o uniforme/EPI", "uniforme", (q) => setPosto(i, k, { uniforme_quem_paga: q }))}</div>
+                  <div style={ajuda}>Por efetivo, por mês.</div>
+                </div>
+                <div>
+                  <label style={labelStyle}>Insumos</label>
+                  <CampoMoeda value={p.insumos || null} onChange={(v) => setPosto(i, k, { insumos: v })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
+                  <div style={{ marginTop: 6 }}>{seletorQuemPaga(p.insumos_quem_paga, "Quem paga os insumos", "insumos", (q) => setPosto(i, k, { insumos_quem_paga: q }))}</div>
+                  <div style={ajuda}>Produtos e equipamentos, por efetivo.</div>
+                </div>
+                <div>
+                  <label style={labelStyle}>Operação</label>
+                  <CampoMoeda value={p.operacao || null} onChange={(v) => setPosto(i, k, { operacao: v })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
+                  <div style={ajuda}>Custo de operação/supervisão por efetivo. Sempre entra no custo.</div>
+                </div>
               </div>
-            </div>
+              {!postoTsPronto(p) && (p.funcao.trim() !== "" || p.salario > 0) && (
+                <div data-posto-incompleto={`${i}-${k}`} style={{ marginTop: 8, fontSize: 12, color: "#B45309" }}>Posto incompleto (função, efetivos, horas e salário): ainda não entra no cálculo.</div>
+                )}
+              </div>
+            ))}
+            {it.nome.trim() === "" && it.postos.some(postoTsPronto) && (
+              <div data-servico-sem-nome={i} style={{ marginBottom: 8, fontSize: 12, color: "#B45309" }}>Informe o nome do serviço: sem ele o serviço não entra no cálculo.</div>
+            )}
+            {!desabilitado && (
+              <button type="button" aria-label={`Adicionar posto no serviço ${i + 1}`} style={btnMini} disabled={it.postos.length >= MAX_POSTOS_TS} onClick={() => setPostos(i, (postos) => [...postos, postoTsNovo()])}>
+                + Adicionar posto neste serviço{it.postos.length >= MAX_POSTOS_TS ? ` (limite de ${MAX_POSTOS_TS})` : ""}
+              </button>
+            )}
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10, marginTop: 12 }}>
               <div>
                 <label style={labelStyle}>Equipamentos / produtos, lista livre (opcional)</label>
                 <textarea style={{ ...inputStyle, minHeight: 56, resize: "vertical", fontFamily: "inherit" }} value={it.equipamentos} maxLength={MAX_EQUIPAMENTOS_TS} disabled={desabilitado} data-campo="equipamentos"
-                  placeholder="Ex.: celular, lanterna recarregável, livro de ocorrência" onChange={(e) => setItem(i, { equipamentos: e.target.value })} />
-                <div style={ajuda}>Sai no PDF. Quem fornece vem do campo Insumos.</div>
+                  placeholder="Ex.: celular, lanterna recarregável, livro de ocorrência" onChange={(e) => setServico(i, { equipamentos: e.target.value })} />
+                <div style={ajuda}>Sai no PDF. Quem fornece vem do campo Insumos de cada posto.</div>
                 <AvisoOmitidos texto={it.equipamentos} />
               </div>
               <div>
                 <label style={labelStyle}>Observação do serviço (opcional)</label>
                 <textarea style={{ ...inputStyle, minHeight: 56, resize: "vertical", fontFamily: "inherit" }} value={it.observacao} maxLength={MAX_OBSERVACAO_TS} disabled={desabilitado} data-campo="observacao"
-                  placeholder="Ex.: Sugestão de horário: 07h às 16h48" onChange={(e) => setItem(i, { observacao: e.target.value })} />
+                  placeholder="Ex.: Sugestão de horário: 07h às 16h48" onChange={(e) => setServico(i, { observacao: e.target.value })} />
                 <div style={ajuda}>Sai no PDF.</div>
                 <AvisoOmitidos texto={it.observacao} />
               </div>
@@ -504,27 +591,27 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
                 <div style={{ fontSize: 12, fontWeight: 700, color: "#92400E", marginBottom: 6 }}>Só a diretoria</div>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
                   <div>
-                    <label style={labelStyle}>Preço manual do posto</label>
-                    <CampoMoeda value={it.preco_manual || null} onChange={(v) => setItem(i, { preco_manual: v })} placeholder="Usa o preço calculado" disabled={desabilitado} style={moedaStyle} />
-                    <div style={ajuda}>Substitui o preço calculado deste posto. Vazio = preço calculado.</div>
+                    <label style={labelStyle}>Preço manual do serviço</label>
+                    <CampoMoeda value={it.preco_manual || null} onChange={(v) => setServico(i, { preco_manual: v })} placeholder="Usa o preço calculado" disabled={desabilitado} style={moedaStyle} />
+                    <div style={ajuda}>Substitui a soma dos postos deste serviço. Vazio = preço calculado.</div>
                   </div>
                   {it.preco_manual > 0 && (
                     <div>
                       <label style={labelStyle}>Justificativa do preço manual</label>
-                      <input style={inputStyle} value={it.justificativa_preco_manual} maxLength={500} disabled={desabilitado} onChange={(e) => setItem(i, { justificativa_preco_manual: e.target.value })} />
+                      <input style={inputStyle} value={it.justificativa_preco_manual} maxLength={500} disabled={desabilitado} onChange={(e) => setServico(i, { justificativa_preco_manual: e.target.value })} />
                     </div>
                   )}
                 </div>
               </div>
             )}
-            {gestor && abaixoDoMinimo.includes(estado.mapa.indexOf(i)) && estado.mapa.indexOf(i) >= 0 && (
-              <div data-abaixo-ganho-posto={i} style={{ marginTop: 8 }}><Aviso tipo="alerta">Este posto ficou abaixo do ganho mínimo.</Aviso></div>
+            {gestor && estado.mapa.indexOf(i) >= 0 && abaixoDoMinimo.includes(estado.mapa.indexOf(i)) && (
+              <div data-abaixo-ganho-servico={i} style={{ marginTop: 8 }}><Aviso tipo="alerta">Este serviço ficou abaixo do ganho mínimo.</Aviso></div>
             )}
           </div>
         ))}
         {!desabilitado && (
-          <button type="button" style={btnSecundario} disabled={noLimite} onClick={() => onChange({ ...valor, itens: [...valor.itens, postoTsNovo()] })}>
-            + Adicionar posto{noLimite ? ` (limite de ${MAX_SERVICOS_TS})` : ""}
+          <button type="button" style={btnSecundario} disabled={noLimite} onClick={() => onChange({ ...valor, itens: [...valor.itens, servicoTsNovo()] })}>
+            + Adicionar outro serviço{noLimite ? ` (limite de ${MAX_SERVICOS_TS})` : ""}
           </button>
         )}
       </div>
@@ -550,7 +637,7 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
             {semPercentuais && gestor && <a data-configurar-percentuais href={URL_CONFIGURAR_PERCENTUAIS_TS} style={{ color: "#B45309", fontWeight: 700, fontSize: 13 }}>Configurar percentuais</a>}
           </div>
         )}
-        {!estado.erro && !estado.previa && !estado.carregando && <div style={{ fontSize: 13, color: "#6B7280" }}>Preencha serviço, efetivos, horas e salário de um posto para ver o valor mensal.</div>}
+        {!estado.erro && !estado.previa && !estado.carregando && <div style={{ fontSize: 13, color: "#6B7280" }}>Preencha o nome do serviço e, em um posto, função, efetivos, horas e salário para ver o valor mensal.</div>}
         {estado.carregando && !estado.previa && !estado.erro && <div style={{ fontSize: 13, color: "#6B7280" }}>Calculando…</div>}
         {estado.previa && (
           <div style={{ opacity: estado.carregando ? 0.6 : 1 }}>
@@ -601,27 +688,9 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
         ))}
       </div>
 
-      <div>
-        <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 4 }}>Condições da proposta</div>
-        <div style={{ fontSize: 12, color: "#6B7280", marginBottom: 8 }}>Vencimento e antecedência ficam registrados, mas não saem no PDF: o texto do faturamento é a cláusula acima.</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
-          <div>
-            <label style={labelStyle}>Dias de vencimento da fatura</label>
-            <input style={inputStyle} value={valor.vencimentos_dias} onChange={set("vencimentos_dias")} disabled={desabilitado} placeholder="15, 30" />
-            <div style={ajuda}>De 1 a 4 dias do mês, separados por vírgula (ex.: 15, 30).</div>
-          </div>
-          <div>
-            <label style={labelStyle}>Antecedência do faturamento</label>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <input style={inputStyle} inputMode="numeric" value={valor.antecedencia_dias} onChange={set("antecedencia_dias")} disabled={desabilitado} />
-              <span style={{ fontSize: 13, color: "#6B7280", whiteSpace: "nowrap" }}>dias antes do pagamento</span>
-            </div>
-          </div>
-          <div>
-            <label style={labelStyle}>Cargo na assinatura (opcional)</label>
-            <input style={inputStyle} value={valor.cargo_supervisao} maxLength={100} onChange={set("cargo_supervisao")} disabled={desabilitado} placeholder="Se vazio, usa o cargo do seu perfil" />
-          </div>
-        </div>
+      <div style={{ maxWidth: 360 }}>
+        <label style={labelStyle}>Cargo na assinatura (opcional)</label>
+        <input style={inputStyle} value={valor.cargo_supervisao} maxLength={100} onChange={set("cargo_supervisao")} disabled={desabilitado} placeholder="Se vazio, usa o cargo do seu perfil" />
       </div>
 
       <div>

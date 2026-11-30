@@ -1,6 +1,6 @@
 // Casos de PDF da Terceirização usados pelo teste (verificar-propostas-ts-pdf) e pelo gerador de exemplo (gerar-pdf-ts-exemplo). Dados ZZTEST, nada vem do banco.
 // Os preços manuais são os dos modelos Word. Salários do caso Bella Vida, valor do prêmio assiduidade e valores de custo são fictícios (não saem no PDF, exceto os salários).
-// A refeição de R$ 21,80 por dia entra como R$ 479,60 por mês (22 dias): o sistema só guarda benefício MENSAL.
+// Flynow informa a refeição por dia (R$ 21,80 × 22 = R$ 479,60 no custo); Bella Vida informa o mensal.
 import { conteudoTsSchema, montarSnapshotTs, TEMPLATE_VERSAO_TS, type SnapshotTs } from "@/lib/propostaTs";
 import { PARAMETROS_TS_INICIAIS } from "@/lib/propostaTsCalculo";
 
@@ -26,7 +26,7 @@ export const CONTEUDO_FLYNOW: Cru = {
   cliente_cnpj: "00.000.000/0001-00", cliente_endereco: "Rua ZZTEST, 100 - Campinas/SP",
   servicos: [servico("Limpeza & Conservação", [posto("Auxiliar de Limpeza", 183740, {
     adicionais: [valor("insalubridade", 32420), valor("assiduidade", 10000)],
-    beneficios: [beneficio("cesta_basica", 15191), beneficio("refeicao", 47960), beneficio("vale_transporte", 22000)],
+    beneficios: [beneficio("cesta_basica", 15191), { tipo: "refeicao", valor_dia_centavos: 2180, dias_no_mes: 22 }, beneficio("vale_transporte", 22000)],
     insumos_quem_paga: "cliente",
   })], { preco_manual_centavos: 639000 })],
 };

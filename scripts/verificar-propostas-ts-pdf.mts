@@ -75,11 +75,11 @@ await caso("FLYNOW: cabeçalho, número, salário, insalubridade, benefícios, a
   const r = await ler(FLYNOW);
   tem(r.texto, "PROPOSTA COMERCIAL: LIMPEZA & CONSERVAÇÃO", "ZZTEST Flynow", "00.000.000/0001-00", "Rua ZZTEST, 100 - Campinas/SP", "ZZTEST Ana", "TESTE-TS-0001/26", "30 de novembro de 2026",
     "Fornecimento de mão de obra especializada em Limpeza & Conservação, 44 horas semanais (conforme escala).", "Auxiliar de", brl(183740), "Insalubridade", brl(32420),
-    "Cesta básica", brl(15191), "Refeição", brl(47960), "Vale-transporte: Sim", "Prêmio assiduidade: Sim", "Serão fornecidos pelo cliente", "Fornecidos pela Salmazos",
+    "Cesta básica", brl(15191), "Refeição: R$ 21,80 por dia", "Vale-transporte: Sim", "Prêmio assiduidade: Sim", "Serão fornecidos pelo cliente", "Fornecidos pela Salmazos",
     "R$ 6.390,00", "(Seis mil, trezentos e noventa reais)", "Validade da proposta: 30 dias corridos, até 30/12/2026.",
     "SALMAZOS – Recrutamento, Seleção e Terceirização de Serviços (desde 2013)", "ZZTEST Vendedor", "Especialista em pessoas", "(19) 99999-0000", "zztest@salmazos.com.br");
   assert.equal(r.itens.filter((x) => x === "VALOR MENSAL").length, 1);
-  naoTem(r.texto, "VALOR MENSAL TOTAL", "Supervisão Técnica:", brl(10000), brl(22000));
+  naoTem(r.texto, "VALOR MENSAL TOTAL", "Supervisão Técnica:", brl(10000), brl(22000), brl(47960), "22 dias");
 });
 
 await caso("BELLA VIDA: dois blocos (22.490,00 e 23.500,00), VALOR MENSAL TOTAL 45.990,00 por extenso, equipamentos da lista, escala do posto 24h, benefício do cliente, supervisão técnica", async () => {

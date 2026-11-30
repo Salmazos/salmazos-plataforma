@@ -32,6 +32,8 @@ export const MAX_CNPJ_TS = 30;
 export const MAX_ENDERECO_TS = 300;
 export const HORAS_SEMANAIS_MAXIMO = 168;
 export const VALIDADE_PADRAO_TS_DIAS = 30;
+export const DIAS_NO_MES_PADRAO_TS = 22;
+export const DIAS_NO_MES_MAXIMO_TS = 31;
 
 export const TITULO_TS = "PROPOSTA COMERCIAL: TERCEIRIZAÇÃO DE SERVIÇOS";
 export { TEXTO_INTRODUTORIO_PADRAO_TS };
@@ -125,16 +127,31 @@ export const adicionalTsSchema = z.discriminatedUnion("modo", [
   z.object({ tipo: z.enum(codigos(TIPOS_ADICIONAL_TS), { error: "Tipo de adicional inválido." }), rotulo: z.unknown().optional(), modo: z.literal("percentual"), percentual_bp: percentualBp("o percentual do adicional", 1) }),
 ], { error: "Adicional inválido." }).superRefine((a, ctx) => validarRotuloOutro(a, ctx, "adicional")).transform(normalizarRotulo);
 
+// REFEIÇÃO POR DIA: quando vem o valor por dia, o mensal é SEMPRE calculado aqui (valor por dia × dias no mês, inteiros: não há fração de centavo) e é ele que entra
+// no custo; o que vier em valor_centavos é descartado. O por dia fica guardado para o PDF. Nos outros benefícios os dois campos são descartados.
+type PorDia = { valor_dia_centavos?: number; dias_no_mes?: number };
 export const beneficioTsSchema = z.object({
   tipo: z.enum(codigos(TIPOS_BENEFICIO_TS), { error: "Tipo de benefício inválido." }),
   rotulo: z.unknown().optional(),
   quem_paga: quemPaga,
   // Do cliente o valor é opcional (não entra no custo).
   valor_centavos: centavosNaoNegativos("o valor do benefício").default(0),
+  valor_dia_centavos: centavosPositivos("o valor por dia").nullable().optional(),
+  dias_no_mes: z.number({ error: "Informe os dias no mês." }).int("Os dias no mês devem ser inteiros.").min(1, "Os dias no mês vão de 1 a 31.").max(DIAS_NO_MES_MAXIMO_TS, "Os dias no mês vão de 1 a 31.").nullable().optional(),
 }).superRefine((b, ctx) => {
   validarRotuloOutro(b, ctx, "benefício");
-  if (b.quem_paga === "salmazos" && b.valor_centavos < 1) ctx.addIssue({ code: "custom", path: ["valor_centavos"], message: "O valor do benefício precisa ser maior que zero." });
-}).transform(normalizarRotulo);
+  const porDia = b.tipo === "refeicao" && b.valor_dia_centavos != null;
+  if (porDia && (b.valor_dia_centavos as number) * (b.dias_no_mes ?? DIAS_NO_MES_PADRAO_TS) > VALOR_MAXIMO_CENTAVOS) ctx.addIssue({ code: "custom", path: ["valor_dia_centavos"], message: `O valor mensal da refeição ${msgTeto}` });
+  if (!porDia && b.quem_paga === "salmazos" && b.valor_centavos < 1) ctx.addIssue({ code: "custom", path: ["valor_centavos"], message: "O valor do benefício precisa ser maior que zero." });
+}).transform((b) => {
+  const { valor_dia_centavos, dias_no_mes, ...resto } = normalizarRotulo(b);
+  const item = resto as Omit<typeof resto, "valor_dia_centavos" | "dias_no_mes"> & PorDia;
+  if (item.tipo === "refeicao" && valor_dia_centavos != null) {
+    const dias = dias_no_mes ?? DIAS_NO_MES_PADRAO_TS;
+    return { ...item, valor_centavos: valor_dia_centavos * dias, valor_dia_centavos, dias_no_mes: dias };
+  }
+  return item;
+});
 
 export const postoTsSchema = z.object({
   funcao: naoVazio("a função", MAX_FUNCAO),
@@ -248,7 +265,7 @@ export const parametrosTsVigentesSchema = z.object({
 
 const dataIso = z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
 // tipo: só nas linhas de adicional e benefício (o PDF distingue vale-transporte e assiduidade sem depender do rótulo).
-const linhaSnapshotSchema = z.object({ tipo: z.string().optional(), chave: z.string(), rotulo: z.string(), valor_centavos: z.number().int(), percentual_bp: z.number().int().nullable(), subtotal: z.boolean(), fornecido_pelo_cliente: z.boolean() });
+const linhaSnapshotSchema = z.object({ tipo: z.string().optional(), valor_dia_centavos: z.number().int().optional(), dias_no_mes: z.number().int().optional(), chave: z.string(), rotulo: z.string(), valor_centavos: z.number().int(), percentual_bp: z.number().int().nullable(), subtotal: z.boolean(), fornecido_pelo_cliente: z.boolean() });
 const postoSnapshotSchema = z.object({
   funcao: z.string(),
   escala: z.string(),
@@ -348,10 +365,12 @@ export interface EntradaSnapshotTs {
   liberacaoGanho?: LiberacaoGanhoTs | null;
 }
 
-function tipoDaLinhaTs(l: LinhaTs, p: { adicionais: { tipo: string }[]; beneficios: { tipo: string }[] }): { tipo?: string } {
+function tipoDaLinhaTs(l: LinhaTs, p: { adicionais: { tipo: string }[]; beneficios: ({ tipo: string } & PorDia)[] }): { tipo?: string } & PorDia {
   const m = /^(adicional|beneficio)_([0-9]+)$/.exec(l.chave);
-  const item = m ? (m[1] === "adicional" ? p.adicionais : p.beneficios)[Number(m[2]) - 1] : undefined;
-  return item ? { tipo: item.tipo } : {};
+  if (!m) return {};
+  if (m[1] === "adicional") return { tipo: p.adicionais[Number(m[2]) - 1]?.tipo };
+  const b = p.beneficios[Number(m[2]) - 1];
+  return b ? { tipo: b.tipo, ...(b.valor_dia_centavos != null ? { valor_dia_centavos: b.valor_dia_centavos, dias_no_mes: b.dias_no_mes } : {}) } : {};
 }
 
 // Rótulo livre de adicional/benefício "outro": só troca o texto da linha (chaves adicional_N / beneficio_N do cálculo); valores e arredondamento não mudam.
@@ -487,6 +506,7 @@ export function privilegiosTsViolados(novo: ConteudoTs, anterior: ConteudoTs | n
 }
 
 // ── SIGILO: quem não é gestor/diretoria vê SOMENTE o preço mensal por posto e o total ──────────────────────────────────────────────
+// DECISÃO DA 2G: nem preço por posto — só o preço de cada serviço e o total.
 // DECISÃO DO NEGÓCIO (substitui a da 2C): nada de linhas de custo, encargos, ganho, ganho mínimo nem dado que permita calcular o ganho (preço ÷ custo). O filtro é NO
 // SERVIDOR, antes de qualquer resposta (prévia, detalhe, criar, editar, situação); o snapshot congelado nunca vai na resposta desses perfis. "Gestor" aqui é o perfil
 // gestor/diretoria do módulo de Propostas (diretoria e superuser).
@@ -574,7 +594,7 @@ export function avaliarGanhoTs(entrada: { abaixoGanho: number[]; nomesServicos: 
 }
 
 // Visão da planilha para a tela. Sai do snapshot (gravado ou montado na hora), nunca de conta no navegador. Os campos opcionais SÓ existem para gestor/diretoria
-// (o vendedor recebe nome, função, quantidade, preço mensal por posto e o total).
+// (o vendedor recebe nome, função, quantidade, preço mensal do serviço e o total).
 export interface PlanilhaTsTela {
   vigente_desde: string;
   servicos: {
@@ -583,7 +603,7 @@ export interface PlanilhaTsTela {
     postos: {
       funcao: string;
       efetivos: number;
-      // Ausente para o vendedor quando o serviço tem preço manual (o preço calculado por posto não vale).
+      // Só gestor/diretoria.
       preco_posto_centavos?: number;
       salario_centavos?: number;
       linhas?: { chave: string; rotulo: string; valor_centavos: number; subtotal: boolean; fornecido_pelo_cliente: boolean }[];
@@ -617,7 +637,7 @@ export function planilhaTsDeSnapshot(snap: SnapshotTs, gestor: boolean): Planilh
       servicos: snap.servicos.map((x) => ({
         nome: x.nome,
         modo: x.modo,
-        postos: x.postos.map((p) => ({ funcao: p.funcao, efetivos: p.efetivos, ...(x.preco_manual_centavos === null ? { preco_posto_centavos: p.preco_posto_centavos } : {}) })),
+        postos: x.postos.map((p) => ({ funcao: p.funcao, efetivos: p.efetivos })),
         preco_centavos: x.preco_centavos,
       })),
     };
