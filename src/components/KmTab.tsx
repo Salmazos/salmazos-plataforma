@@ -148,6 +148,8 @@ interface OutroCustoLocal {
   descricao: string;
   valor: string;
   file: File | null;
+  // Comprovante já gravado: precisa voltar no salvamento, senão editar o registro apaga o link.
+  comprovante_url?: string;
 }
 
 interface Props {
@@ -332,7 +334,7 @@ export default function KmTab({ analistaId, isGestor }: Props) {
     });
     setOutrosCustos(
       r.outros_custos
-        ? r.outros_custos.map((c) => ({ tipo: c.tipo, descricao: c.descricao, valor: c.valor.toString(), file: null }))
+        ? r.outros_custos.map((c) => ({ tipo: c.tipo, descricao: c.descricao, valor: c.valor.toString(), file: null, comprovante_url: c.comprovante_url }))
         : []
     );
     try {
@@ -393,9 +395,11 @@ export default function KmTab({ analistaId, isGestor }: Props) {
     try {
       const custoEntries = outrosCustos
         .filter((c) => c.valor && parseFloat(c.valor) > 0)
-        .map((c) => ({ tipo: c.tipo, descricao: c.descricao, valor: parseFloat(c.valor), file: c.file, comprovante_url: undefined as string | undefined }));
+        .map((c) => ({ tipo: c.tipo, descricao: c.descricao, valor: parseFloat(c.valor), file: c.file, comprovante_url: c.comprovante_url }));
 
-      const custosPayload = custoEntries.map(({ tipo, descricao, valor }) => ({ tipo, descricao, valor }));
+      const custosPayload = custoEntries.map(({ tipo, descricao, valor, comprovante_url }) => ({
+        tipo, descricao, valor, ...(comprovante_url ? { comprovante_url } : {}),
+      }));
 
       const url = editingId ? `/api/km/registros/${editingId}` : "/api/km/registros";
       const method = editingId ? "PATCH" : "POST";

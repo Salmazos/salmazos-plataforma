@@ -919,6 +919,16 @@ export const clienteMetaSupervisaoUpdateSchema = z.object({
   data_fim_implantacao: z.string().optional().nullable(),
 });
 
+// km_registros.outros_custos é jsonb com a LISTA de custos do dia. null = "sem custos" (é o que a tela envia e o que apaga os custos numa edição),
+// por isso não pode virar undefined. Chaves desconhecidas num item são descartadas.
+const kmOutroCustoSchema = z.object({
+  tipo: z.string().min(1).max(50),
+  descricao: z.string().max(200),
+  valor: coerceNumber.pipe(z.number().positive().max(100000)),
+  // Vira href de "Ver comprovante" na tela do gestor: só https, para não aceitar javascript: e afins.
+  comprovante_url: z.string().max(500).regex(/^https:\/\/\S+$/, "comprovante_url deve ser um endereço https").optional(),
+});
+
 export const kmRegistroCreateSchema = z.object({
   analista_id: z.string().uuid(),
   data: z.string().min(1),
@@ -930,7 +940,7 @@ export const kmRegistroCreateSchema = z.object({
   resultado: z.string().optional(),
   tipo_servico: z.string().optional(),
   valor_por_km: coerceNumberOptional,
-  outros_custos: coerceNumberOptional,
+  outros_custos: z.array(kmOutroCustoSchema).max(20).nullable().optional(),
 });
 
 // status não faz parte de kmRegistroCreateSchema (nunca é setado pelo cliente na criação —
