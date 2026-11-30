@@ -1,7 +1,7 @@
 // Proposta de Terceirização de Serviços (TS): conteúdo editável, validação, constantes e snapshot da revisão.
 // Módulo sem imports de servidor: roda no client, no server e no harness. Não importa propostaModelos (que, na 2C, passa a despachar para cá), para não haver ciclo.
 import { z } from "zod";
-import { textoDesenhavel } from "@/lib/propostaTexto";
+import { CHAVES_CLAUSULAS_TS, CLAUSULAS_PADRAO_TS, TEXTO_INTRODUTORIO_PADRAO_TS, textoDesenhavel } from "@/lib/propostaTexto";
 import { MAX_CLAUSULAS_ADICIONAIS, clausulaAdicional } from "@/lib/propostaClausulas";
 import { emailParaAssinatura } from "@/lib/propostas";
 import { condicoesMotSchema } from "@/lib/propostaMot";
@@ -21,11 +21,20 @@ export const MAX_ADICIONAIS_TS = 10;
 export const MAX_BENEFICIOS_TS = 10;
 export const MAX_TEXTO_INTRODUTORIO_TS = 1000;
 export const HORAS_MENSAIS_MAXIMO = 744; // 31 dias × 24 h
-const MAX_NOME = 120, MAX_DESCRICAO = 300, MAX_FUNCAO = 100, MAX_ESCALA_TEXTO = 120, MAX_JUSTIFICATIVA = 500, MAX_CARGO = 100;
+const MAX_NOME = 120, MAX_DESCRICAO = 300, MAX_FUNCAO = 100, MAX_JUSTIFICATIVA = 500, MAX_CARGO = 100;
+// Textos livres que saem no PDF.
+export const MAX_ESCALA_TEXTO_TS = 80;
+export const MAX_SUPERVISAO_TS = 120;
+export const MAX_EQUIPAMENTOS_TS = 300;
+export const MAX_OBSERVACAO_TS = 400;
+export const MAX_CLAUSULA_PADRAO_TS = 600;
+export const MAX_CNPJ_TS = 30;
+export const MAX_ENDERECO_TS = 300;
+export const HORAS_SEMANAIS_MAXIMO = 168;
+export const VALIDADE_PADRAO_TS_DIAS = 30;
 
 export const TITULO_TS = "PROPOSTA COMERCIAL: TERCEIRIZAÇÃO DE SERVIÇOS";
-// PROVISÓRIO até haver o Word do TS (a 2E troca pelo texto aprovado).
-export const TEXTO_INTRODUTORIO_PADRAO_TS = "Vimos através desta, apresentar nossa Proposta de Terceirização de Serviços.";
+export { TEXTO_INTRODUTORIO_PADRAO_TS };
 
 // ── Constantes de escalas e tipos ────────────────────────────────────────────────────────────────────────────────────────────────
 export const ESCALAS_TS = [
@@ -64,6 +73,16 @@ const opcional = (rotulo: string, max: number) =>
   z.string().trim().max(max, `${rotulo.charAt(0).toUpperCase()}${rotulo.slice(1)} vai até ${max} caracteres.`)
     .refine((t) => t === "" || textoDesenhavel(t) !== "", `${rotulo.charAt(0).toUpperCase()}${rotulo.slice(1)} só tem caracteres que o PDF não consegue imprimir.`)
     .optional().nullable();
+
+// Texto simples que vai para o PDF: sem HTML, imprimível e sem caracteres de controle. `linhas` = aceita quebra de linha (lista ou observação em mais de uma linha).
+const textoSimples = (rotulo: string, max: number, linhas = false) => {
+  const Rotulo = rotulo.charAt(0).toUpperCase() + rotulo.slice(1);
+  return z.string().trim().max(max, `${Rotulo} vai até ${max} caracteres.`)
+    .refine((t) => !/[<>]/.test(t), `${Rotulo} não pode ter HTML (os sinais < e >).`)
+    .refine((t) => !/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/.test(linhas ? t.replace(/\r?\n/g, " ") : t), `${Rotulo} deve ser um texto simples${linhas ? "" : " de uma linha só"}.`)
+    .refine((t) => t === "" || textoDesenhavel(t) !== "", `${Rotulo} só tem caracteres que o PDF não consegue imprimir.`)
+    .optional().nullable();
+};
 
 const msgTeto = `passa do limite de ${formatarCentavosBRL(VALOR_MAXIMO_CENTAVOS)}.`;
 const centavosPositivos = (rotulo: string) =>
@@ -120,7 +139,11 @@ export const beneficioTsSchema = z.object({
 export const postoTsSchema = z.object({
   funcao: naoVazio("a função", MAX_FUNCAO),
   escala: z.enum(CODIGOS_ESCALA_TS, { error: "Escolha a escala." }),
-  escala_texto: opcional("a descrição da escala", MAX_ESCALA_TEXTO),
+  // Texto livre da escala ("12x36, segunda a domingo"): obrigatório na escala "outra"; nas demais, quando preenchido, é o que sai no PDF.
+  escala_texto: textoSimples("a descrição da escala", MAX_ESCALA_TEXTO_TS),
+  // Informativa (não entra no cálculo): sai na descrição do serviço no PDF.
+  horas_semanais: z.number({ error: "Informe as horas semanais." }).int("As horas semanais devem ser inteiras.").min(1, "As horas semanais precisam ser maiores que zero.")
+    .max(HORAS_SEMANAIS_MAXIMO, `As horas semanais vão até ${HORAS_SEMANAIS_MAXIMO}.`).nullable().optional(),
   horas_mensais: z.number({ error: "Informe as horas mensais." }).int("As horas mensais devem ser inteiras.").min(1, "As horas mensais precisam ser maiores que zero.").max(HORAS_MENSAIS_MAXIMO, `As horas mensais vão até ${HORAS_MENSAIS_MAXIMO}.`),
   efetivos: z.number({ error: "Informe o número de efetivos." }).int("Os efetivos devem ser um número inteiro.").min(1, "Informe pelo menos 1 efetivo.").max(EFETIVOS_MAXIMO, `Use no máximo ${EFETIVOS_MAXIMO} efetivos por posto.`),
   salario_centavos: centavosPositivos("o salário"),
@@ -142,6 +165,8 @@ const servicoBase = z.object({
   // Preço manual: só a diretoria o informa (conferido pelo backend); o ganho mínimo e a justificativa também são regra de backend.
   preco_manual_centavos: centavosPositivos("o preço manual").nullable().optional(),
   justificativa_preco_manual: opcional("a justificativa", MAX_JUSTIFICATIVA),
+  equipamentos: textoSimples("a lista de equipamentos e produtos", MAX_EQUIPAMENTOS_TS, true),
+  observacao: textoSimples("a observação do serviço", MAX_OBSERVACAO_TS, true),
 });
 export const servicoTsSchema = z.discriminatedUnion("modo", [
   servicoBase.extend({
@@ -160,6 +185,13 @@ export const conteudoTsSchema = z.object({
   texto_introdutorio: z.string().trim().max(MAX_TEXTO_INTRODUTORIO_TS, `O texto introdutório vai até ${MAX_TEXTO_INTRODUTORIO_TS} caracteres.`)
     .refine((t) => t === "" || textoDesenhavel(t) !== "", "O texto introdutório só tem caracteres que o PDF não consegue imprimir.").optional().nullable(),
   cargo_supervisao: opcional("o cargo", MAX_CARGO),
+  // CNPJ e endereço do cliente não têm coluna própria (mesmo padrão do R&S).
+  cliente_cnpj: textoSimples("o CNPJ do cliente", MAX_CNPJ_TS),
+  cliente_endereco: textoSimples("o endereço do cliente", MAX_ENDERECO_TS),
+  supervisao_tecnica: textoSimples("a supervisão técnica", MAX_SUPERVISAO_TS),
+  // Cláusulas padrão editadas nesta proposta; ausente ou em branco = o texto padrão.
+  clausulas_padrao: z.object(Object.fromEntries(CHAVES_CLAUSULAS_TS.map((k) => [k, textoSimples(`a cláusula de ${k}`, MAX_CLAUSULA_PADRAO_TS)])) as Record<(typeof CHAVES_CLAUSULAS_TS)[number], ReturnType<typeof textoSimples>>).partial().optional(),
+  clausula_cobertura: z.boolean({ error: "Informe se a cláusula de cobertura entra na proposta." }).default(true),
   servicos: z.array(servicoTsSchema, { error: "Informe pelo menos um serviço." }).min(1, "Informe pelo menos um serviço.").max(MAX_SERVICOS_TS, `Use no máximo ${MAX_SERVICOS_TS} serviços.`),
   condicoes: condicoesMotSchema.prefault({}),
   clausulas_adicionais: z.array(clausulaAdicional, { error: "As cláusulas adicionais devem ser uma lista de textos." }).max(MAX_CLAUSULAS_ADICIONAIS, `Use no máximo ${MAX_CLAUSULAS_ADICIONAIS} cláusulas adicionais.`).default([]),
@@ -193,6 +225,13 @@ export function servicoParaCalculo(s: ServicoTs): ServicoTsEntrada {
   };
 }
 
+export function clausulasDaPropostaTs(c: { clausulas_padrao?: Partial<Record<string, string | null>>; clausula_cobertura?: boolean }): string[] {
+  return CHAVES_CLAUSULAS_TS.filter((k) => k !== "cobertura" || c.clausula_cobertura !== false).map((k) => {
+    const editada = c.clausulas_padrao?.[k]?.trim();
+    return editada && textoDesenhavel(editada) !== "" ? editada : CLAUSULAS_PADRAO_TS[k];
+  });
+}
+
 // ── Snapshot da revisão ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Cada revisão grava TUDO o que o PDF usa: os parâmetros vigentes na emissão (e o ganho aplicado) e o cálculo linha a linha de cada posto.
 // Reabrir o PDF de uma revisão antiga nunca recalcula.
@@ -208,11 +247,13 @@ export const parametrosTsVigentesSchema = z.object({
 }) as unknown as z.ZodType<ParametrosTsVigentes>;
 
 const dataIso = z.string().regex(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
-const linhaSnapshotSchema = z.object({ chave: z.string(), rotulo: z.string(), valor_centavos: z.number().int(), percentual_bp: z.number().int().nullable(), subtotal: z.boolean(), fornecido_pelo_cliente: z.boolean() });
+// tipo: só nas linhas de adicional e benefício (o PDF distingue vale-transporte e assiduidade sem depender do rótulo).
+const linhaSnapshotSchema = z.object({ tipo: z.string().optional(), chave: z.string(), rotulo: z.string(), valor_centavos: z.number().int(), percentual_bp: z.number().int().nullable(), subtotal: z.boolean(), fornecido_pelo_cliente: z.boolean() });
 const postoSnapshotSchema = z.object({
   funcao: z.string(),
   escala: z.string(),
   escala_texto: z.string().nullable(),
+  horas_semanais: z.number().int().nullable().default(null),
   horas_mensais: z.number().int(),
   efetivos: z.number().int().min(1),
   salario_centavos: z.number().int(),
@@ -240,6 +281,8 @@ const servicoSnapshotSchema = z.object({
   preco_centavos: z.number().int(),
   ganho_real_bp: z.number().int(),
   abaixo_ganho_minimo: z.boolean(),
+  equipamentos: z.string().nullable().default(null),
+  observacao: z.string().nullable().default(null),
 });
 
 export const liberacaoGanhoTsSchema = z.object({
@@ -260,6 +303,11 @@ export const snapshotTsSchema = z.object({
   cliente_nome: z.string(),
   aos_cuidados: z.string().nullable(),
   texto_introdutorio: z.string(),
+  cliente_cnpj: z.string().nullable().default(null),
+  cliente_endereco: z.string().nullable().default(null),
+  supervisao_tecnica: z.string().nullable().default(null),
+  // Texto final das cláusulas padrão desta revisão, já sem a de cobertura quando desligada.
+  clausulas: z.array(z.string()).default([]),
   servicos: z.array(servicoSnapshotSchema).min(1),
   parametros: parametrosTsVigentesSchema,
   // Ganho aplicado (o da proposta ou o padrão vigente) e o que veio da própria proposta (null = usou o padrão).
@@ -300,6 +348,12 @@ export interface EntradaSnapshotTs {
   liberacaoGanho?: LiberacaoGanhoTs | null;
 }
 
+function tipoDaLinhaTs(l: LinhaTs, p: { adicionais: { tipo: string }[]; beneficios: { tipo: string }[] }): { tipo?: string } {
+  const m = /^(adicional|beneficio)_([0-9]+)$/.exec(l.chave);
+  const item = m ? (m[1] === "adicional" ? p.adicionais : p.beneficios)[Number(m[2]) - 1] : undefined;
+  return item ? { tipo: item.tipo } : {};
+}
+
 // Rótulo livre de adicional/benefício "outro": só troca o texto da linha (chaves adicional_N / beneficio_N do cálculo); valores e arredondamento não mudam.
 function rotuloDaLinhaTs(l: LinhaTs, p: { adicionais: { tipo: string; rotulo?: string }[]; beneficios: { tipo: string; rotulo?: string }[] }): string {
   const m = /^(adicional|beneficio)_([0-9]+)$/.exec(l.chave);
@@ -325,6 +379,10 @@ export function montarSnapshotTs(e: EntradaSnapshotTs): SnapshotTs {
     cliente_nome: e.clienteNome,
     aos_cuidados: e.aosCuidados?.trim() || null,
     texto_introdutorio: introducao && textoDesenhavel(introducao) !== "" ? introducao : TEXTO_INTRODUTORIO_PADRAO_TS,
+    cliente_cnpj: conteudo.cliente_cnpj?.trim() || null,
+    cliente_endereco: conteudo.cliente_endereco?.trim() || null,
+    supervisao_tecnica: conteudo.supervisao_tecnica?.trim() || null,
+    clausulas: clausulasDaPropostaTs(conteudo),
     servicos: conteudo.servicos.map((s, i) => {
       const c = calc.servicos[i];
       return {
@@ -337,10 +395,11 @@ export function montarSnapshotTs(e: EntradaSnapshotTs): SnapshotTs {
             funcao: p.funcao,
             escala: p.escala,
             escala_texto: p.escala_texto?.trim() || null,
+            horas_semanais: p.horas_semanais ?? null,
             horas_mensais: p.horas_mensais,
             efetivos: p.efetivos,
             salario_centavos: p.salario_centavos,
-            linhas: pc.linhas.map((l) => ({ ...linhaParaSnapshot(l), rotulo: rotuloDaLinhaTs(l, p) })),
+            linhas: pc.linhas.map((l) => ({ ...linhaParaSnapshot(l), ...tipoDaLinhaTs(l, p), rotulo: rotuloDaLinhaTs(l, p) })),
             remuneracao_centavos: pc.remuneracaoCentavos,
             encargos_centavos: pc.encargosCentavos,
             beneficios_centavos: pc.beneficiosCentavos,
@@ -360,6 +419,8 @@ export function montarSnapshotTs(e: EntradaSnapshotTs): SnapshotTs {
         preco_centavos: c.precoCentavos,
         ganho_real_bp: c.ganhoRealBp,
         abaixo_ganho_minimo: c.abaixoGanhoMinimo,
+        equipamentos: s.equipamentos?.trim() || null,
+        observacao: s.observacao?.trim() || null,
       };
     }),
     parametros: { vigente_desde, id: id ?? null, ...calc.parametros },
@@ -382,9 +443,8 @@ export function montarSnapshotTs(e: EntradaSnapshotTs): SnapshotTs {
 
 // ── Regras do servidor (puras, testáveis sem banco) ─────────────────────────────────────────────────────────────────────────────
 
-// O PDF da Terceirização chega na etapa 2E. Enquanto for false, marcar como enviada é BLOQUEADO para o TS (nada é gravado). A rota e o cálculo da
-// revisão já estão prontos (a mesma integração do MOT): na 2E basta virar esta constante para true.
-export const PDF_TS_DISPONIVEL = false;
+// Trava de emergência: false volta a bloquear "Marcar como enviada" do TS (nada é gravado). O PDF existe desde a etapa 2E.
+export const PDF_TS_DISPONIVEL: boolean = true;
 export const MSG_PDF_TS_INDISPONIVEL = "PDF da Terceirização ainda não disponível";
 export const MSG_SO_DIRETORIA_PRECO_MANUAL = "Só a diretoria pode informar o preço manual.";
 export const MSG_SO_DIRETORIA_GANHO = "Só a diretoria e a gestão podem alterar o percentual de ganho da proposta.";
@@ -392,6 +452,7 @@ export const MSG_GANHO_MINIMO_MAIOR = "O ganho mínimo não pode ser maior que o
 export const MSG_PERCENTUAIS_TS_AUSENTES = "Não há percentuais da Terceirização vigentes para esta data. Peça à diretoria para cadastrá-los.";
 
 const ROTULO_CAMPO_POSTO: Record<string, string> = {
+  horas_semanais: "horas semanais",
   funcao: "função", escala: "escala", escala_texto: "descrição da escala", horas_mensais: "horas mensais", efetivos: "efetivos", salario_centavos: "salário",
   adicionais: "adicionais", beneficios: "benefícios", uniforme_epi_centavos: "uniforme/EPI", insumos_centavos: "insumos", operacao_centavos: "operação",
 };

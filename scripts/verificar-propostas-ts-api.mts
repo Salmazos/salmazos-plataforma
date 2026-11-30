@@ -611,32 +611,39 @@ await caso("FALHA NO INSERT não consome o contador: o número seguinte continua
   assert.equal(ok.body.data.numero, `VE-TS-0072/${AA}`, "sem buraco no contador");
 }));
 
-// ── 8) Marcar como enviada: bloqueado até existir o PDF ─────────────────────────────────────────────────────────────────────────────────
+// ── 8) Marcar como enviada (etapa 2E: o PDF existe) ─────────────────────────────────────────────────────────────────────────────────
 
-await caso("MARCAR COMO ENVIADA está BLOQUEADO para o TS (409 'PDF da Terceirização ainda não disponível'): nada é gravado (situação, revisão, histórico, valor, Funil); cancelar o rascunho continua possível; o PDF também responde 409", async () => semChave(async () => {
+await caso("MARCAR COMO ENVIADA (2E): grava a Rev. 0 com o snapshot e o valor calculado pelo SERVIDOR (o que o navegador mandar é ignorado), validade a partir do envio, nada no Funil (proposta de teste); o PDF responde 200 no rascunho, na Rev. 0 e na revisão atual; sem ganho configurado nada é gravado e o PDF não sai", async () => semChave(async () => {
   const db = novoDb();
   const id = (await criar(db, "u-g")).body.data.id as string;
-  const antes = JSON.stringify({ p: db.tabelas.propostas, r: db.tabelas.proposta_revisoes, h: db.tabelas.proposta_historico, o: db.tabelas.oportunidades, l: db.tabelas.lembretes, a: db.tabelas.audit_logs });
   db.consultas.length = 0;
+  const rascunho = await pdf(db, "u-g", id);
+  assert.equal(rascunho.status, 200);
+  assert.deepEqual(escritas(db), [], "gerar o PDF do rascunho não grava nada");
   const env = await situacao(db, "u-g", id, { para: "enviada", valor_estimado: 5000 });
-  assert.equal(env.status, 409);
-  assert.equal(env.body.error, "PDF da Terceirização ainda não disponível");
+  assert.equal(env.status, 200, JSON.stringify(env.body));
+  assert.equal(proposta(db, id).situacao, "enviada");
+  assert.equal(proposta(db, id).valor_estimado, PRECO / 100, "o valor digitado no navegador é ignorado");
+  assert.equal(proposta(db, id).validade_ate, mais(proposta(db, id).validade_dias), "validade a partir do envio");
+  assert.equal(db.tabelas.proposta_revisoes.length, 1);
+  assert.equal(db.tabelas.proposta_revisoes[0].revisao, 0);
+  assert.equal(snapshotTsSchema.parse(db.tabelas.proposta_revisoes[0].conteudo).total_mensal_centavos, PRECO);
+  assert.equal(db.tabelas.oportunidades.length + db.tabelas.lembretes.length, 0, "teste não mexe no Funil");
+  for (const url of [`http://x/api/comercial/propostas/${id}/pdf?rev=0`, `http://x/api/comercial/propostas/${id}/pdf`]) {
+    const r = await chamar(db, "u-g", rotaPdf.GET, { id, url });
+    assert.equal(r.status, 200, url);
+  }
   assert.equal(MSG_PDF_TS_INDISPONIVEL, "PDF da Terceirização ainda não disponível");
-  assert.deepEqual(escritas(db), [], "nenhuma escrita no banco");
-  assert.equal(JSON.stringify({ p: db.tabelas.propostas, r: db.tabelas.proposta_revisoes, h: db.tabelas.proposta_historico, o: db.tabelas.oportunidades, l: db.tabelas.lembretes, a: db.tabelas.audit_logs }), antes);
-  assert.equal(proposta(db, id).situacao, "rascunho");
-  assert.equal(proposta(db, id).valor_estimado, null);
-  // O PDF do TS também não existe ainda (409, sem montar nada).
-  const p = await pdf(db, "u-g", id);
-  assert.equal(p.status, 409);
-  const { id: enviada } = semearEnviada(db);
-  assert.equal((await pdf(db, "u-g", enviada)).status, 409);
-  // Cancelar continua funcionando (só o envio está bloqueado).
-  const cancelada = await situacao(db, "u-g", id, { para: "cancelada" });
-  assert.equal(cancelada.status, 200);
-  assert.equal(proposta(db, id).situacao, "cancelada");
-  const fonte = fs.readFileSync("src/lib/propostaTs.ts", "utf8");
-  assert.match(fonte, /export const PDF_TS_DISPONIVEL = false;/);
+  assert.match(fs.readFileSync("src/lib/propostaTs.ts", "utf8"), /export const PDF_TS_DISPONIVEL: boolean = true;/);
+
+  const sem = novoDb();
+  const id2 = (await criar(sem, "u-g")).body.data.id as string;
+  sem.tabelas.proposta_ts_parametros[0].ganho_padrao_bp = 0;
+  sem.tabelas.proposta_ts_parametros[0].ganho_minimo_bp = 0;
+  const antes = JSON.stringify({ p: sem.tabelas.propostas, r: sem.tabelas.proposta_revisoes, h: sem.tabelas.proposta_historico });
+  assert.equal((await situacao(sem, "u-g", id2, { para: "enviada" })).status, 422);
+  assert.equal((await pdf(sem, "u-g", id2)).status, 422);
+  assert.equal(JSON.stringify({ p: sem.tabelas.propostas, r: sem.tabelas.proposta_revisoes, h: sem.tabelas.proposta_historico }), antes);
 }));
 
 // ── 9) Percentuais (diretoria) ───────────────────────────────────────────────────────────────────────────────────────────────────────

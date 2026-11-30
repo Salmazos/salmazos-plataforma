@@ -57,3 +57,23 @@ export function caracteresOmitidos(texto: string | null | undefined): string[] {
 export function paragrafosDesenhaveis(texto: string | null | undefined): string[] {
   return (texto ?? "").split(/\r?\n/).map(textoDesenhavel).filter(Boolean);
 }
+
+// ── Textos padrão do PDF da Terceirização (editáveis por proposta) ───────────────────────────────────────────────────────────────
+// REGRA DE SIGILO: nada aqui pode citar custo, valor de encargos, ganho, operação nem valor de insumos. O PDF vai para o cliente.
+export const TEXTO_INTRODUTORIO_PADRAO_TS = [
+  "Prezados,",
+  "Agradecemos a oportunidade de apresentar a proposta da Salmazos RH para o fornecimento de mão de obra terceirizada. Cuidamos da gestão dos profissionais, das obrigações trabalhistas e da supervisão técnica, para que sua empresa se concentre no seu negócio.",
+].join("\n");
+
+// A ordem é a das cláusulas no PDF. A de cobertura tem interruptor próprio por proposta.
+export const CHAVES_CLAUSULAS_TS = ["faturamento", "encargos", "cobertura", "reajuste"] as const;
+export type ChaveClausulaTs = (typeof CHAVES_CLAUSULAS_TS)[number];
+export const ROTULO_CLAUSULA_TS: Record<ChaveClausulaTs, string> = {
+  faturamento: "Faturamento", encargos: "Encargos e fornecimentos", cobertura: "Cobertura de faltas", reajuste: "Reajuste",
+};
+export const CLAUSULAS_PADRAO_TS: Record<ChaveClausulaTs, string> = {
+  faturamento: "O faturamento será feito por nota fiscal, com vencimento da fatura no 2º dia útil do mês subsequente ao da prestação dos serviços, ou conforme acordado entre as partes.",
+  encargos: "Todos os Encargos Trabalhistas (INSS, FGTS, Férias, 13º Salário e demais) são de responsabilidade da Salmazos RH. Benefícios, uniformes, EPIs e equipamentos também, exceto os indicados nesta proposta como fornecidos pelo cliente.",
+  cobertura: "Havendo falta, será feita a cobertura do profissional. Férias e eventuais afastamentos estão inclusos no valor.",
+  reajuste: "Haverá reajuste na data-base da categoria, de acordo com o dissídio ou a convenção coletiva.",
+};

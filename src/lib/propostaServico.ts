@@ -16,7 +16,7 @@ import { montarPreviaMot, previaDeSnapshotMot, snapshotMotSchema, type Parametro
 import { parametrosMotValidos } from "@/lib/propostaMotCalculo";
 import { registrarAuditoria } from "@/lib/audit";
 import {
-  MSG_PDF_TS_INDISPONIVEL, MSG_PERCENTUAIS_TS_AUSENTES, PDF_TS_DISPONIVEL, alinharAnteriorTs, avaliarGanhoTs, avaliarPrecoTs, conteudoTsSchema, mensagemErroConteudoTs, planilhaTsDeSnapshot,
+  MSG_PDF_TS_INDISPONIVEL, MSG_PERCENTUAIS_TS_AUSENTES, PDF_TS_DISPONIVEL, VALIDADE_PADRAO_TS_DIAS, alinharAnteriorTs, avaliarGanhoTs, avaliarPrecoTs, conteudoTsSchema, mensagemErroConteudoTs, planilhaTsDeSnapshot,
   privilegiosTsViolados, restaurarOcultosTs, snapshotTsSchema, type ConteudoTs, type LiberacaoGanhoTs, type ParametrosTsVigentes, type PlanilhaTsTela, type SnapshotTs,
 } from "@/lib/propostaTs";
 import { parametrosTsValidos } from "@/lib/propostaTsCalculo";
@@ -287,18 +287,23 @@ function auditarAutorizacoesTs(ctx: ContextoPropostas, p: { id: string; numero: 
 
 // Rascunho: o PDF usa o conteúdo atual, com hoje como emissão. Proposta enviada: o snapshot da revisão pedida
 // (ou da atual); reabrir uma revisão antiga nunca depende de dados vivos.
-export async function snapshotParaPdf(svc: Svc, p: PropostaLinha, revisao: number | null): Promise<Resultado<SnapshotQualquer>> {
+export async function snapshotParaPdf(svc: Svc, p: PropostaLinha, revisao: number | null, ctx?: ContextoPropostas): Promise<Resultado<SnapshotQualquer>> {
   if (p.situacao === "rascunho" && revisao === null) {
     const hoje = hojeSaoPaulo();
     const vendedor = await dadosDoVendedor(svc, p.vendedor_id);
     if (p.modelo === "MOT") return snapshotMotDaProposta(svc, p, vendedor, 0, hoje, calcularValidadeAte(hoje, p.validade_dias));
-    if (p.modelo === "TS") return falha(409, MSG_PDF_TS_INDISPONIVEL);
+    // TS: o rascunho passa pelas MESMAS regras do envio (preço configurado e ganho mínimo): não sai PDF de um preço que não poderia ser enviado.
+    if (p.modelo === "TS") {
+      if (!ctx) return falha(409, MSG_PDF_TS_INDISPONIVEL);
+      const t = await snapshotTsDaProposta(svc, ctx, p, p.conteudo, vendedor, 0, hoje, calcularValidadeAte(hoje, p.validade_dias));
+      return t.ok ? { ok: true, data: t.data.snapshot } : t;
+    }
     return { ok: true, data: snapshotDa(p, vendedor, 0, hoje, calcularValidadeAte(hoje, p.validade_dias)) };
   }
   const alvo = revisao ?? p.revisao_atual;
   const { data: rev } = await svc.from("proposta_revisoes").select("conteudo").eq("proposta_id", p.id).eq("revisao", alvo).maybeSingle();
   if (!rev) return falha(404, "Revisão não encontrada.");
-  // Revisão já gravada: devolve EXATAMENTE o que foi gravado (nunca recalcula; vale para R&S e MOT).
+  // Revisão já gravada: devolve EXATAMENTE o que foi gravado (nunca recalcula; vale para os três modelos).
   return { ok: true, data: rev.conteudo as SnapshotQualquer };
 }
 
@@ -368,7 +373,7 @@ export async function criarRascunho(svc: Svc, ctx: ContextoPropostas, d: z.infer
     p_aos_cuidados: d.aos_cuidados?.trim() || contatoNome,
     p_conteudo: conteudo.data,
     p_template_versao: MODELOS_PROPOSTA[d.modelo].templateVersao,
-    p_validade_dias: d.validade_dias ?? VALIDADE_PADRAO_DIAS,
+    p_validade_dias: d.validade_dias ?? (d.modelo === "TS" ? VALIDADE_PADRAO_TS_DIAS : VALIDADE_PADRAO_DIAS),
   });
   if (error || !data) return falha(500, `Não foi possível criar a proposta: ${error?.message ?? "sem retorno"}`);
 
@@ -709,7 +714,7 @@ export async function mudarSituacao(svc: Svc, ctx: ContextoPropostas, p: Propost
   }
   if (!podeTransicionar(de, para)) return falha(409, `Não é possível passar de ${ROTULO_SITUACAO[de]} para ${ROTULO_SITUACAO[para]}.`);
 
-  // TS: marcar como enviada só depois de existir o PDF (etapa 2E): bloqueado, sem gravar nada (nem situação, nem Funil, nem revisão).
+  // TS: trava de emergência (PDF_TS_DISPONIVEL): bloqueia sem gravar nada (nem situação, nem Funil, nem revisão).
   if (para === "enviada" && p.modelo === "TS" && !PDF_TS_DISPONIVEL) return falha(409, MSG_PDF_TS_INDISPONIVEL);
 
   // Data de emissão/validade do envio (a mesma do snapshot e da reserva abaixo).
@@ -724,7 +729,7 @@ export async function mudarSituacao(svc: Svc, ctx: ContextoPropostas, p: Propost
     snapMotEnvio = s.data;
     valorEnvio = s.data.total_mensal_centavos / 100;
   } else if (para === "enviada" && p.modelo === "TS") {
-    // Pronto para a 2E (quando PDF_TS_DISPONIVEL virar true): o valor também é calculado pelo servidor e o snapshot da Rev. 0 congela os percentuais.
+    // O valor também é calculado pelo servidor e o snapshot da Rev. 0 congela os percentuais.
     const s = await snapshotTsDaProposta(svc, ctx, p, p.conteudo, await dadosDoVendedor(svc, p.vendedor_id), p.revisao_atual, hoje, calcularValidadeAte(hoje, p.validade_dias));
     if (!s.ok) return s;
     snapMotEnvio = s.data.snapshot;

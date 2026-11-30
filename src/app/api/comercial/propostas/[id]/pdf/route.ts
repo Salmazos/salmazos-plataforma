@@ -5,7 +5,8 @@ import { carregarProposta, podeVerProposta, snapshotParaPdf } from "@/lib/propos
 import { gerarPdfProposta } from "@/lib/propostaPdf";
 import { gerarPdfPropostaMot } from "@/lib/propostaPdfMot";
 import { snapshotMotSchema } from "@/lib/propostaMot";
-import { MSG_PDF_TS_INDISPONIVEL } from "@/lib/propostaTs";
+import { gerarPdfPropostaTs } from "@/lib/propostaPdfTs";
+import { snapshotTsSchema } from "@/lib/propostaTs";
 
 // sharp e fs só existem no runtime Node.
 export const runtime = "nodejs";
@@ -22,9 +23,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const proposta = await carregarProposta(svc, id);
   if (!proposta || !podeVerProposta(ctx, proposta)) return NextResponse.json({ error: "Proposta não encontrada." }, { status: 404 });
 
-  // TS: o PDF chega na etapa 2E. Recusa ANTES de montar qualquer snapshot (nada é calculado nem lido do banco além da própria proposta).
-  if (proposta.modelo === "TS") return NextResponse.json({ error: MSG_PDF_TS_INDISPONIVEL }, { status: 409 });
-
   const revParam = request.nextUrl.searchParams.get("rev");
   let revisao: number | null = null;
   if (revParam !== null) {
@@ -32,11 +30,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (!Number.isInteger(revisao) || revisao < 0) return NextResponse.json({ error: "Revisão inválida." }, { status: 400 });
   }
 
-  const snap = await snapshotParaPdf(svc, proposta, revisao);
+  const snap = await snapshotParaPdf(svc, proposta, revisao, ctx);
   if (!snap.ok) return NextResponse.json({ error: snap.error }, { status: snap.status });
 
-  // R&S e MOT geram PDF (cada um do seu snapshot); TS ainda não. Nunca um PDF de um modelo com dados de outro.
-  if (snap.data.modelo !== "RS" && snap.data.modelo !== "MOT") return NextResponse.json({ error: "O PDF deste modelo de proposta ainda não está disponível." }, { status: 409 });
+  // Cada modelo gera o PDF do seu próprio snapshot. Nunca um PDF de um modelo com dados de outro.
+  if (snap.data.modelo !== "RS" && snap.data.modelo !== "MOT" && snap.data.modelo !== "TS") return NextResponse.json({ error: "O PDF deste modelo de proposta ainda não está disponível." }, { status: 409 });
   // A marca TESTE vem da LINHA da proposta (flag fixada na criação), nunca do snapshot: o snapshot das revisões é imutável.
   const opcoes = { teste: proposta.teste === true };
   let bytes: Uint8Array;
@@ -46,6 +44,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const valido = snapshotMotSchema.safeParse(snap.data);
     if (!valido.success) return NextResponse.json({ error: "Não foi possível ler os dados desta revisão." }, { status: 500 });
     bytes = await gerarPdfPropostaMot(valido.data, opcoes);
+    revisaoDoArquivo = valido.data.revisao;
+  } else if (snap.data.modelo === "TS") {
+    const valido = snapshotTsSchema.safeParse(snap.data);
+    if (!valido.success) return NextResponse.json({ error: "Não foi possível ler os dados desta revisão." }, { status: 500 });
+    bytes = await gerarPdfPropostaTs(valido.data, opcoes);
     revisaoDoArquivo = valido.data.revisao;
   } else {
     bytes = await gerarPdfProposta(snap.data, opcoes);

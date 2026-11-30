@@ -75,12 +75,12 @@ export default function PropostaNovaClient({ meuNome, gestor = false }: { meuNom
   const motLiberado = gestor && empresa?.teste === true;
   const modeloAtual: ModeloProposta = (modelo === "MOT" || modelo === "TS") && !motLiberado ? "RS" : modelo;
 
-  // Preenche SÓ os campos vazios da MESMA empresa com os dados do cadastro (nunca sobrescreve o que o vendedor digitou). Os dois formulários (R&S e MOT)
-  // recebem o mesmo A/C; CNPJ e endereço só existem no R&S.
+  // Preenche SÓ os campos vazios da MESMA empresa com os dados do cadastro (nunca sobrescreve o que o vendedor digitou). Os três formulários recebem o mesmo A/C;
+  // CNPJ e endereço existem no R&S e no TS.
   function preencherDoCadastro(dados: DadosPrefill) {
     setCampos((c) => aplicarPrefill(c, dados));
     setCamposMot((c) => ({ ...c, aos_cuidados: aplicarPrefill({ aos_cuidados: c.aos_cuidados, cliente_cnpj: "", cliente_endereco: "" }, { ...dados, cnpj: null, cidade: null, endereco: null }).aos_cuidados }));
-    setCamposTs((c) => ({ ...c, aos_cuidados: aplicarPrefill({ aos_cuidados: c.aos_cuidados, cliente_cnpj: "", cliente_endereco: "" }, { ...dados, cnpj: null, cidade: null, endereco: null }).aos_cuidados }));
+    setCamposTs((c) => aplicarPrefill(c, dados));
   }
 
   function escolher(e: EmpresaOpc) {
@@ -332,7 +332,7 @@ export default function PropostaNovaClient({ meuNome, gestor = false }: { meuNom
         <div style={{ ...cardStyle, marginBottom: 16 }}>
           {modeloAtual === "TS" ? (
             <>
-              <Aviso tipo="alerta">Modelo em teste: esta proposta sai como TESTE-TS-..., fora das listas dos vendedores e sem efeito no Funil. O PDF da Terceirização ainda não está disponível.</Aviso>
+              <Aviso tipo="alerta">Modelo em teste: esta proposta sai como TESTE-TS-..., fora das listas dos vendedores e sem efeito no Funil.</Aviso>
               <CamposPropostaTs valor={camposTs} onChange={setCamposTs} gestor={gestor} contatos={empresa.contatos} contatoId={contatoId} onContato={setContatoId} onPrevia={setPreviaTs} />
             </>
           ) : modeloAtual === "MOT" ? (

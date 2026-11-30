@@ -2,11 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import { MAX_CLAUSULAS_ADICIONAIS, MAX_CLAUSULA_ADICIONAL } from "@/lib/propostaClausulas";
-import { numeroClausulaAdicionalMot } from "@/lib/propostaMot";
-import { ESCALAS_TS, MAX_SERVICOS_TS, MAX_TEXTO_INTRODUTORIO_TS, MAX_ROTULO_TS, TEXTO_INTRODUTORIO_PADRAO_TS, TIPOS_ADICIONAL_TS, TIPOS_BENEFICIO_TS, type ConteudoTs } from "@/lib/propostaTs";
+import {
+  ESCALAS_TS, MAX_CLAUSULA_PADRAO_TS, MAX_CNPJ_TS, MAX_ENDERECO_TS, MAX_EQUIPAMENTOS_TS, MAX_ESCALA_TEXTO_TS, MAX_OBSERVACAO_TS, MAX_SERVICOS_TS, MAX_SUPERVISAO_TS,
+  MAX_TEXTO_INTRODUTORIO_TS, MAX_ROTULO_TS, TEXTO_INTRODUTORIO_PADRAO_TS, TIPOS_ADICIONAL_TS, TIPOS_BENEFICIO_TS, VALIDADE_PADRAO_TS_DIAS, type ConteudoTs,
+} from "@/lib/propostaTs";
 import type { PreviaTs } from "@/lib/propostaServico";
-import { caracteresOmitidos } from "@/lib/propostaTexto";
-import { VALIDADE_MAX_DIAS, VALIDADE_MIN_DIAS, VALIDADE_PADRAO_DIAS } from "@/lib/propostas";
+import { CHAVES_CLAUSULAS_TS, CLAUSULAS_PADRAO_TS, ROTULO_CLAUSULA_TS, caracteresOmitidos, type ChaveClausulaTs } from "@/lib/propostaTexto";
+import { VALIDADE_MAX_DIAS, VALIDADE_MIN_DIAS } from "@/lib/propostas";
 import { moverClausula } from "@/components/propostas/CamposProposta";
 import { percentualParaBp } from "@/components/propostas/PercentuaisMotAdmin";
 import { PlanilhaTsView } from "@/components/propostas/PlanilhaTsView";
@@ -28,7 +30,9 @@ export interface PostoForm {
   escopo: string; // opcional
   escala: string;
   escala_texto: string;
-  horas_semanais: string; // só na tela (informativa): o que vai é horas_mensais
+  horas_semanais: string; // informativa: sai na descrição do serviço no PDF
+  equipamentos: string; // lista livre do serviço, sai no PDF
+  observacao: string; // observação do serviço, sai no PDF
   horas_mensais: string;
   efetivos: string;
   salario: number;
@@ -57,16 +61,22 @@ export interface CamposTsForm {
   clausulas_adicionais: string[];
   ganho: string | null; // só gestor/diretoria; null = o ganho padrão vigente (é o que o campo mostra preenchido)
   justificativa_ganho: string; // só gestor, e só pedida quando o ganho fica abaixo do mínimo
+  cliente_cnpj: string;
+  cliente_endereco: string;
+  supervisao_tecnica: string;
+  clausula_cobertura: boolean;
+  clausulas_padrao: Record<ChaveClausulaTs, string>;
 }
 
 export const postoTsNovo = (): PostoForm => ({
-  kind: "posto", nome: "", escopo: "", escala: "44h", escala_texto: "", horas_semanais: "44", horas_mensais: "220", efetivos: "1", salario: 0, adicionais: [], beneficios: [],
+  kind: "posto", nome: "", escopo: "", escala: "44h", escala_texto: "", horas_semanais: "44", equipamentos: "", observacao: "", horas_mensais: "220", efetivos: "1", salario: 0, adicionais: [], beneficios: [],
   uniforme: 0, uniforme_quem_paga: "salmazos", insumos: 0, insumos_quem_paga: "salmazos", operacao: 0, preco_manual: 0, justificativa_preco_manual: "",
 });
 
 export function camposTsPadrao(): CamposTsForm {
   return {
-    aos_cuidados: "", validade_dias: String(VALIDADE_PADRAO_DIAS), itens: [postoTsNovo()], vencimentos_dias: "15, 30", antecedencia_dias: "5",
+    cliente_cnpj: "", cliente_endereco: "", supervisao_tecnica: "", clausula_cobertura: true, clausulas_padrao: { ...CLAUSULAS_PADRAO_TS },
+    aos_cuidados: "", validade_dias: String(VALIDADE_PADRAO_TS_DIAS), itens: [postoTsNovo()], vencimentos_dias: "15, 30", antecedencia_dias: "5",
     texto_introdutorio: TEXTO_INTRODUTORIO_PADRAO_TS, cargo_supervisao: "", clausulas_adicionais: [], ganho: null, justificativa_ganho: "",
   };
 }
@@ -96,7 +106,8 @@ export function camposTsDeProposta(p: { aos_cuidados: string | null; validade_di
     return {
       kind: "posto",
       nome: s.nome ?? po.funcao ?? "", escopo: s.descricao ?? "", escala: po.escala ?? "44h", escala_texto: po.escala_texto ?? "",
-      horas_semanais: String(Math.round(mensais / 5)), horas_mensais: String(mensais), efetivos: String(po.efetivos ?? 1), salario: reais(po.salario_centavos),
+      // Sem o dado gravado o campo fica vazio: as horas semanais saem no PDF e não são deduzidas das mensais.
+      horas_semanais: typeof po.horas_semanais === "number" ? String(po.horas_semanais) : "", equipamentos: s.equipamentos ?? "", observacao: s.observacao ?? "", horas_mensais: String(mensais), efetivos: String(po.efetivos ?? 1), salario: reais(po.salario_centavos),
       adicionais: ((po.adicionais ?? []) as Cru[]).map((a) => ({ tipo: a.tipo, rotulo: typeof a.rotulo === "string" ? a.rotulo : "", modo: a.modo === "percentual" ? "percentual" : "valor", valor: reais(a.valor_centavos), percentual: bpTexto(a.percentual_bp) })),
       beneficios: ((po.beneficios ?? []) as Cru[]).map((b) => ({ tipo: b.tipo, rotulo: typeof b.rotulo === "string" ? b.rotulo : "", valor: reais(b.valor_centavos), quem_paga: quem(b.quem_paga) })),
       uniforme: reais(po.uniforme_epi_centavos), uniforme_quem_paga: quem(po.uniforme_epi_quem_paga),
@@ -115,6 +126,11 @@ export function camposTsDeProposta(p: { aos_cuidados: string | null; validade_di
     clausulas_adicionais: c.clausulas_adicionais ?? [],
     ganho: typeof c.ganho_bp === "number" ? bpTexto(c.ganho_bp) : null,
     justificativa_ganho: c.justificativa_ganho_minimo ?? "",
+    cliente_cnpj: c.cliente_cnpj ?? "",
+    cliente_endereco: c.cliente_endereco ?? "",
+    supervisao_tecnica: c.supervisao_tecnica ?? "",
+    clausula_cobertura: c.clausula_cobertura !== false,
+    clausulas_padrao: Object.fromEntries(CHAVES_CLAUSULAS_TS.map((k) => [k, (c.clausulas_padrao?.[k] as string) || CLAUSULAS_PADRAO_TS[k]])) as Record<ChaveClausulaTs, string>,
   };
 }
 
@@ -144,9 +160,11 @@ function servicoDoPosto(p: PostoForm, gestor: boolean) {
     nome: p.nome.trim(),
     descricao: p.escopo.trim() || null,
     preco_manual_centavos: p.preco_manual > 0 ? centavos(p.preco_manual) : null,
+    equipamentos: p.equipamentos.trim() || null,
+    observacao: p.observacao.trim() || null,
     ...(gestor ? { justificativa_preco_manual: p.justificativa_preco_manual.trim() || null } : {}),
     postos: [{
-      funcao: p.nome.trim(), escala: p.escala, escala_texto: p.escala === "outra" ? p.escala_texto.trim() : null,
+      funcao: p.nome.trim(), escala: p.escala, escala_texto: p.escala_texto.trim() || null, horas_semanais: inteiroOuNull(p.horas_semanais),
       horas_mensais: inteiroOuNull(p.horas_mensais), efetivos: inteiroOuNull(p.efetivos), salario_centavos: centavos(p.salario),
       adicionais, beneficios, uniforme_epi_centavos: centavos(p.uniforme), uniforme_epi_quem_paga: p.uniforme_quem_paga,
       insumos_centavos: centavos(p.insumos), insumos_quem_paga: p.insumos_quem_paga, operacao_centavos: centavos(p.operacao),
@@ -163,6 +181,15 @@ export function conteudoTsDoForm(f: CamposTsForm, opcoes: { gestor: boolean; ite
     servicos: (opcoes.itens ?? f.itens).map((it) => (it.kind === "bloco" ? it.servico : servicoDoPosto(it, opcoes.gestor))),
     condicoes: { vencimentos_dias: diasDoTexto(f.vencimentos_dias), antecedencia_dias: antecedencia === "" ? null : Number(antecedencia) },
     clausulas_adicionais: f.clausulas_adicionais.map((c) => c.trim()).filter(Boolean),
+    cliente_cnpj: f.cliente_cnpj.trim() || null,
+    cliente_endereco: f.cliente_endereco.trim() || null,
+    supervisao_tecnica: f.supervisao_tecnica.trim() || null,
+    clausula_cobertura: f.clausula_cobertura,
+    // Só o que foi mudado: cláusula igual ao padrão (ou apagada) acompanha o texto padrão.
+    clausulas_padrao: Object.fromEntries(CHAVES_CLAUSULAS_TS.flatMap((k) => {
+      const texto = f.clausulas_padrao[k].trim();
+      return texto !== "" && texto !== CLAUSULAS_PADRAO_TS[k] ? [[k, texto]] : [];
+    })),
   };
   if (!opcoes.gestor) return base;
   // Texto que não vira percentual segue como está, para o servidor recusar (em vez de cair no padrão sem ninguém perceber).
@@ -261,7 +288,7 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
     return () => { ativo = false; };
   }, [gestor]);
 
-  const set = (k: "aos_cuidados" | "validade_dias" | "vencimentos_dias" | "antecedencia_dias" | "texto_introdutorio" | "cargo_supervisao" | "justificativa_ganho") => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...valor, [k]: e.target.value });
+  const set = (k: "cliente_cnpj" | "cliente_endereco" | "supervisao_tecnica" | "aos_cuidados" | "validade_dias" | "vencimentos_dias" | "antecedencia_dias" | "texto_introdutorio" | "cargo_supervisao" | "justificativa_ganho") => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...valor, [k]: e.target.value });
   const setItem = (i: number, parte: Partial<PostoForm>) => onChange({ ...valor, itens: valor.itens.map((it, k) => (k === i && it.kind === "posto" ? { ...it, ...parte } : it)) });
   const noLimite = valor.itens.length >= MAX_SERVICOS_TS;
   const abaixoDoMinimo = estado.previa?.ganho?.abaixo ?? [];
@@ -299,6 +326,16 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
             <input style={inputStyle} inputMode="numeric" value={valor.validade_dias} onChange={set("validade_dias")} disabled={desabilitado} />
             <span style={{ fontSize: 13, color: "#6B7280", whiteSpace: "nowrap" }}>dias ({VALIDADE_MIN_DIAS} a {VALIDADE_MAX_DIAS})</span>
           </div>
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+        <div><label style={labelStyle}>CNPJ do cliente (opcional)</label><input style={inputStyle} value={valor.cliente_cnpj} maxLength={MAX_CNPJ_TS} onChange={set("cliente_cnpj")} disabled={desabilitado} data-campo="cliente_cnpj" /></div>
+        <div><label style={labelStyle}>Endereço do cliente (opcional)</label><input style={inputStyle} value={valor.cliente_endereco} maxLength={MAX_ENDERECO_TS} onChange={set("cliente_endereco")} disabled={desabilitado} data-campo="cliente_endereco" /></div>
+        <div>
+          <label style={labelStyle}>Supervisão técnica (opcional)</label>
+          <input style={inputStyle} value={valor.supervisao_tecnica} maxLength={MAX_SUPERVISAO_TS} onChange={set("supervisao_tecnica")} disabled={desabilitado} data-campo="supervisao_tecnica" />
+          <div style={ajuda}>Vazio = a linha não sai no PDF.</div>
         </div>
       </div>
 
@@ -344,13 +381,15 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
               </div>
               <div>
                 <label style={labelStyle}>Escala *</label>
-                <select style={inputStyle} value={it.escala} disabled={desabilitado} onChange={(e) => setItem(i, { escala: e.target.value })}>
+                <select style={inputStyle} value={it.escala} disabled={desabilitado} onChange={(e) => setItem(i, { escala: e.target.value, ...(e.target.value !== "44h" && it.horas_semanais === "44" ? { horas_semanais: "" } : {}) })}>
                   {ESCALAS_TS.map((e) => <option key={e.codigo} value={e.codigo}>{e.rotulo}</option>)}
                 </select>
               </div>
-              {it.escala === "outra" && (
-                <div><label style={labelStyle}>Descrição da escala *</label><input style={inputStyle} value={it.escala_texto} maxLength={120} disabled={desabilitado} onChange={(e) => setItem(i, { escala_texto: e.target.value })} /></div>
-              )}
+              <div>
+                <label style={labelStyle}>{it.escala === "outra" ? "Descrição da escala *" : "Detalhe da escala (opcional)"}</label>
+                <input style={inputStyle} value={it.escala_texto} maxLength={MAX_ESCALA_TEXTO_TS} disabled={desabilitado} data-campo="escala_texto" placeholder="Ex.: 12x36, segunda a domingo" onChange={(e) => setItem(i, { escala_texto: e.target.value })} />
+                <div style={ajuda}>Quando preenchido, é o que sai no PDF.</div>
+              </div>
               <div>
                 <label style={labelStyle}>Horas semanais</label>
                 <input style={inputStyle} inputMode="numeric" value={it.horas_semanais} disabled={desabilitado} data-campo="horas_semanais"
@@ -358,7 +397,7 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
                     const n = inteiroOuNull(e.target.value);
                     setItem(i, { horas_semanais: e.target.value, ...(n !== null && n > 0 ? { horas_mensais: String(n * 5) } : {}) });
                   }} />
-                <div style={ajuda}>Informativa: não entra no cálculo.</div>
+                <div style={ajuda}>Não entra no cálculo; sai na descrição do serviço no PDF. Vazio = não cita horas.</div>
               </div>
               <div>
                 <label style={labelStyle}>Horas mensais *</label>
@@ -440,6 +479,23 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
                 <label style={labelStyle}>Operação</label>
                 <CampoMoeda value={it.operacao || null} onChange={(v) => setItem(i, { operacao: v })} placeholder="R$ 0,00" disabled={desabilitado} style={moedaStyle} />
                 <div style={ajuda}>Custo de operação/supervisão por efetivo. Sempre entra no custo.</div>
+              </div>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10, marginTop: 12 }}>
+              <div>
+                <label style={labelStyle}>Equipamentos / produtos, lista livre (opcional)</label>
+                <textarea style={{ ...inputStyle, minHeight: 56, resize: "vertical", fontFamily: "inherit" }} value={it.equipamentos} maxLength={MAX_EQUIPAMENTOS_TS} disabled={desabilitado} data-campo="equipamentos"
+                  placeholder="Ex.: celular, lanterna recarregável, livro de ocorrência" onChange={(e) => setItem(i, { equipamentos: e.target.value })} />
+                <div style={ajuda}>Sai no PDF. Quem fornece vem do campo Insumos.</div>
+                <AvisoOmitidos texto={it.equipamentos} />
+              </div>
+              <div>
+                <label style={labelStyle}>Observação do serviço (opcional)</label>
+                <textarea style={{ ...inputStyle, minHeight: 56, resize: "vertical", fontFamily: "inherit" }} value={it.observacao} maxLength={MAX_OBSERVACAO_TS} disabled={desabilitado} data-campo="observacao"
+                  placeholder="Ex.: Sugestão de horário: 07h às 16h48" onChange={(e) => setItem(i, { observacao: e.target.value })} />
+                <div style={ajuda}>Sai no PDF.</div>
+                <AvisoOmitidos texto={it.observacao} />
               </div>
             </div>
 
@@ -525,8 +581,29 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
         <AvisoOmitidos texto={valor.texto_introdutorio} />
       </div>
 
+      <div data-clausulas-padrao>
+        <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 4 }}>Cláusulas da proposta</div>
+        <div style={{ fontSize: 12, color: "#6B7280", marginBottom: 8 }}>Texto padrão, editável só nesta proposta. Apagado = volta o texto padrão.</div>
+        <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, marginBottom: 8 }}>
+          <input type="checkbox" checked={valor.clausula_cobertura} disabled={desabilitado} data-campo="clausula_cobertura" onChange={(e) => onChange({ ...valor, clausula_cobertura: e.target.checked })} />
+          Incluir a cláusula de cobertura de faltas
+        </label>
+        {CHAVES_CLAUSULAS_TS.filter((k) => k !== "cobertura" || valor.clausula_cobertura).map((k) => (
+          <div key={k} data-clausula-padrao={k} style={{ marginBottom: 8 }}>
+            <label style={labelStyle}>{ROTULO_CLAUSULA_TS[k]}</label>
+            <textarea style={{ ...inputStyle, minHeight: 56, resize: "vertical", fontFamily: "inherit" }} value={valor.clausulas_padrao[k]} maxLength={MAX_CLAUSULA_PADRAO_TS} disabled={desabilitado}
+              onChange={(e) => onChange({ ...valor, clausulas_padrao: { ...valor.clausulas_padrao, [k]: e.target.value } })} />
+            {!desabilitado && valor.clausulas_padrao[k] !== CLAUSULAS_PADRAO_TS[k] && (
+              <button type="button" style={linkBotao} onClick={() => onChange({ ...valor, clausulas_padrao: { ...valor.clausulas_padrao, [k]: CLAUSULAS_PADRAO_TS[k] } })}>Restaurar texto padrão</button>
+            )}
+            <AvisoOmitidos texto={valor.clausulas_padrao[k]} />
+          </div>
+        ))}
+      </div>
+
       <div>
-        <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 8 }}>Condições da proposta</div>
+        <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 4 }}>Condições da proposta</div>
+        <div style={{ fontSize: 12, color: "#6B7280", marginBottom: 8 }}>Vencimento e antecedência ficam registrados, mas não saem no PDF: o texto do faturamento é a cláusula acima.</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
           <div>
             <label style={labelStyle}>Dias de vencimento da fatura</label>
@@ -552,7 +629,7 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
         <div style={{ fontSize: 12, color: "#6B7280", marginBottom: 8 }}>Até {MAX_CLAUSULAS_ADICIONAIS} cláusulas de {MAX_CLAUSULA_ADICIONAL} caracteres.</div>
         {valor.clausulas_adicionais.map((texto, i) => (
           <div key={i} data-clausula={i} style={{ display: "grid", gridTemplateColumns: "44px 1fr auto", gap: 8, alignItems: "start", marginBottom: 8 }}>
-            <strong style={{ fontSize: 14, paddingTop: 9 }}>{numeroClausulaAdicionalMot(i)}</strong>
+            <strong style={{ fontSize: 14, paddingTop: 9 }}>{`1.${(valor.clausula_cobertura ? 5 : 4) + i}`}</strong>
             <div>
               <textarea style={{ ...inputStyle, minHeight: 64, resize: "vertical", fontFamily: "inherit" }} value={texto} maxLength={MAX_CLAUSULA_ADICIONAL} disabled={desabilitado}
                 onChange={(e) => onChange({ ...valor, clausulas_adicionais: valor.clausulas_adicionais.map((c, k) => (k === i ? e.target.value : c)) })} />

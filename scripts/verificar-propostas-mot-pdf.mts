@@ -545,7 +545,7 @@ await caso("rota PDF: acesso igual ao R&S — sem login 401; sem acesso 403; pro
   const semMarca = await paginasPdf((await pdf(db, "u-v", real)).body);
   assert.ok(semMarca.every((p) => !p.textos.includes("TESTE")));
 });
-await caso("rota PDF: o R&S segue gerando o mesmo PDF pela rota (200 e %PDF); a rota só devolve 409 para modelo sem PDF (TS); o nome do arquivo tem -revN a partir da Rev. 1 (fonte)", async () => {
+await caso("rota PDF: o R&S segue gerando o mesmo PDF pela rota (200 e %PDF); a rota só devolve 409 para modelo sem PDF; o nome do arquivo tem -revN a partir da Rev. 1 (fonte)", async () => {
   const db = novoDb();
   const rs = (await chamar(db, "u-v", rotaLista.POST, { metodo: "POST", corpo: { modelo: "RS", empresa_visitada_id: EMP, conteudo: {} } })).body.data.id as string;
   const r = await pdf(db, "u-v", rs);

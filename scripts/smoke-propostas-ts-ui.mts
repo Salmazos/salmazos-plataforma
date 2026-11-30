@@ -16,7 +16,7 @@ import PropostaNovaClient from "@/components/propostas/PropostaNovaClient";
 import PropostasListaClient from "@/components/propostas/PropostasListaClient";
 import CampoMoeda from "@/components/ui/CampoMoeda";
 import { MODELOS_ATIVOS, modeloDisponivel } from "@/lib/propostas";
-import { MSG_PDF_TS_INDISPONIVEL, PDF_TS_DISPONIVEL, conteudoTsSchema, type LiberacaoGanhoTs } from "@/lib/propostaTs";
+import { PDF_TS_DISPONIVEL, conteudoTsSchema, type LiberacaoGanhoTs } from "@/lib/propostaTs";
 import { MSG_GANHO_TS_NAO_CONFIGURADO, PARAMETROS_TS_INICIAIS, calcularPostoTs, precoDoCustoTs, type ParametrosTs } from "@/lib/propostaTsCalculo";
 import { previaTs } from "@/lib/propostaServico";
 import { hojeSaoPaulo } from "@/lib/comercial";
@@ -108,9 +108,9 @@ const preencher = async (fn: (v: CamposTsForm) => CamposTsForm) => { await act(a
 const dasPrevias = () => chamadas.filter((c) => c.url.endsWith("/ts/previa"));
 
 // ═══ Trava de acesso (não muda na 2D) ═══════════════════════════════════════════
-await caso("ACESSO: MODELOS_ATIVOS continua ['RS']; o PDF do TS segue indisponível; TS só pela trava do gestor com empresa de teste (ou chave de harness fora de produção)", () => {
+await caso("ACESSO: MODELOS_ATIVOS continua ['RS']; o PDF do TS está disponível (2E); TS só pela trava do gestor com empresa de teste (ou chave de harness fora de produção)", () => {
   assert.deepEqual(MODELOS_ATIVOS, ["RS"]);
-  assert.equal(PDF_TS_DISPONIVEL, false);
+  assert.equal(PDF_TS_DISPONIVEL, true);
   const antes = process.env.HARNESS_PROPOSTA_TS;
   delete process.env.HARNESS_PROPOSTA_TS;
   try {
@@ -121,19 +121,19 @@ await caso("ACESSO: MODELOS_ATIVOS continua ['RS']; o PDF do TS segue indisponí
 });
 
 // ═══ Formulário por posto ═══════════════════════════════════════════════════════
-await caso("formulário novo: 1 posto com os padrões (44h, 220 h/mês, 1 efetivo), texto introdutório padrão, vencimento 15 e 30; sem CNPJ/endereço; sem salário não consulta o servidor", async () => {
+await caso("formulário novo: 1 posto com os padrões (44h, 220 h/mês, 1 efetivo), texto introdutório padrão, vencimento 15 e 30; CNPJ, endereço e supervisão vazios e cobertura ligada; sem salário não consulta o servidor", async () => {
   const r = await montar();
   assert.equal(ultimo.itens.length, 1);
   const p = ultimo.itens[0] as PostoForm;
   assert.deepEqual({ escala: p.escala, semanais: p.horas_semanais, mensais: p.horas_mensais, efetivos: p.efetivos }, { escala: "44h", semanais: "44", mensais: "220", efetivos: "1" });
   assert.equal(ultimo.vencimentos_dias, "15, 30");
-  assert.doesNotMatch(textoDe(r), /CNPJ|Endereço/i);
+  assert.deepEqual([ultimo.cliente_cnpj, ultimo.cliente_endereco, ultimo.supervisao_tecnica, ultimo.clausula_cobertura, ultimo.validade_dias], ["", "", "", true, "30"]);
   assert.match(textoDe(r), /Preencha serviço, efetivos, horas e salário/);
   await esperar(DEBOUNCE);
   assert.equal(dasPrevias().length, 0);
   // vendedor não manda ganho nem justificativa; gestor manda
-  assert.deepEqual(Object.keys(conteudoTsDoForm(ultimo, { gestor: false })).sort(), ["cargo_supervisao", "clausulas_adicionais", "condicoes", "servicos", "texto_introdutorio"]);
-  assert.deepEqual(Object.keys(conteudoTsDoForm(ultimo, { gestor: true })).sort(), ["cargo_supervisao", "clausulas_adicionais", "condicoes", "ganho_bp", "justificativa_ganho_minimo", "servicos", "texto_introdutorio"]);
+  assert.deepEqual(Object.keys(conteudoTsDoForm(ultimo, { gestor: false })).sort(), ["cargo_supervisao", "clausula_cobertura", "clausulas_adicionais", "clausulas_padrao", "cliente_cnpj", "cliente_endereco", "condicoes", "servicos", "supervisao_tecnica", "texto_introdutorio"]);
+  assert.deepEqual(Object.keys(conteudoTsDoForm(ultimo, { gestor: true })).sort(), ["cargo_supervisao", "clausula_cobertura", "clausulas_adicionais", "clausulas_padrao", "cliente_cnpj", "cliente_endereco", "condicoes", "ganho_bp", "justificativa_ganho_minimo", "servicos", "supervisao_tecnica", "texto_introdutorio"]);
 });
 await caso("PRÉVIA AO VIVO (gestor): o caso do negócio dá custo por efetivo R$ 5.357,73, quantidade 1, valor mensal e TOTAL MENSAL R$ 6.965,05 — valores do SERVIDOR; gestor vê decomposição (encargos R$ 1.699,22) e o ganho", async () => {
   const r = await montar(formAux());
@@ -165,7 +165,7 @@ await caso("PRÉVIA (vendedor): vê SÓ função, quantidade, valor mensal por p
     assert.match(txt(porData(r, "data-total-mensal")[0]), reais(696505));
     for (const attr of ["data-decomposicao", "data-ganho", "data-ganho-aplicado", "data-custo-servico", "data-custo-efetivo", "data-linha", "data-campo-ganho"]) assert.equal(porData(r, attr).length, 0, attr);
     assert.doesNotMatch(txt(porData(r, "data-previa-ts")[0]), /%|ganho|custo|encargos|pontos-base/i);
-    assert.deepEqual(Object.keys(dasPrevias()[0].corpo.conteudo).sort(), ["cargo_supervisao", "clausulas_adicionais", "condicoes", "servicos", "texto_introdutorio"], "vendedor não manda ganho nem justificativa");
+    assert.deepEqual(Object.keys(dasPrevias()[0].corpo.conteudo).sort(), ["cargo_supervisao", "clausula_cobertura", "clausulas_adicionais", "clausulas_padrao", "cliente_cnpj", "cliente_endereco", "condicoes", "servicos", "supervisao_tecnica", "texto_introdutorio"], "vendedor não manda ganho nem justificativa");
     assert.equal("justificativa_preco_manual" in dasPrevias()[0].corpo.conteudo.servicos[0], false);
     assert.equal(chamadas.filter((c) => c.url.includes("/ts/parametros")).length, 0);
   } finally { servidor.gestor = true; }
@@ -274,7 +274,7 @@ await caso("CAMPOS DA DIRETORIA: preço manual e ganho sobre o custo só existem
   assert.equal(porData(g, "data-campos-diretoria").length, 1);
   assert.equal(porData(g, "data-campo-ganho").length, 1);
   assert.equal(porData(g, "data-campo", "ganho")[0].props.value, "28,6");
-  assert.doesNotMatch(textoDe(g), /ISS|Cobertura|tributos|despesas|lucro/i);
+  assert.doesNotMatch(textoDe(g), /ISS|Cobertura \(|tributos|despesas|lucro/i);
   const c = conteudoTsDoForm(ultimo, { gestor: true }) as any;
   assert.equal(c.ganho_bp, 2860);
   assert.equal(c.servicos[0].preco_manual_centavos, 800000);
@@ -589,7 +589,7 @@ async function montarDetalhe(d: DetalheTs, planilha: unknown, extra: Record<stri
   vivos.push(r);
   return r;
 }
-await caso("DETALHE TS (rascunho, vendedor): postos, planilha com valores, condições, selo TESTE; 'Marcar como enviada' DESABILITADO com 'PDF da Terceirização ainda não disponível'; nenhum link de PDF; só preços", async () => {
+await caso("DETALHE TS (rascunho, vendedor): postos, planilha com valores, condições, selo TESTE; 'Marcar como enviada' habilitado e link 'Gerar PDF do rascunho'; só preços", async () => {
   servidor.gestor = false;
   const planilha = await planilhaDoServidor(false);
   servidor.gestor = true;
@@ -604,11 +604,9 @@ await caso("DETALHE TS (rascunho, vendedor): postos, planilha com valores, condi
   assert.match(txt(porData(r, "data-total-mensal")[0]), reais(696505));
   assert.match(t, /dia 15 e dia 30/);
   const enviar = porData(r, "data-marcar-enviada")[0];
-  assert.equal(enviar.props.disabled, true);
-  assert.equal(enviar.props.title, MSG_PDF_TS_INDISPONIVEL);
-  assert.equal(MSG_PDF_TS_INDISPONIVEL, "PDF da Terceirização ainda não disponível");
-  assert.match(txt(porData(r, "data-aviso-pdf")[0]), /PDF da Terceirização ainda não disponível/);
-  assert.equal(r.root.findAll((n) => n.type === "a").length, 0, "nenhum link de PDF");
+  assert.notEqual(enviar.props.disabled, true);
+  assert.equal(porData(r, "data-aviso-pdf").length, 0);
+  assert.deepEqual(r.root.findAll((n) => n.type === "a").map((a) => a.props.href), ["/api/comercial/propostas/p1/pdf"]);
   assert.equal(porData(r, "data-ganho").length + porData(r, "data-decomposicao").length + porData(r, "data-custo-efetivo").length, 0);
   assert.doesNotMatch(txt(porData(r, "data-previa-ts")[0]), /custo|ganho|encargos/i);
   assert.ok(botaoPorTexto(r, "Editar") && botaoPorTexto(r, "Cancelar"));
@@ -626,7 +624,7 @@ await caso("DETALHE TS (gestor): vê decomposição de custo, ganho e o aviso 'A
   const v = await montarDetalhe(detalheTs(), { ...(await planilhaDoServidor(false)) });
   assert.equal(porData(v, "data-liberacao-ganho").length + porData(v, "data-abaixo-ganho").length, 0);
 });
-await caso("DETALHE TS enviada: revisões listadas SEM link de PDF; ações de situação aparecem; somente leitura esconde os botões; planilha da revisão", async () => {
+await caso("DETALHE TS enviada: revisões listadas com link de PDF; ações de situação aparecem; somente leitura esconde os botões; planilha da revisão", async () => {
   const revs = [{ id: "r1", revisao: 1, template_versao: 1, vendedor_nome: "Olver", created_at: "2026-11-20T12:00:00Z" }, { id: "r0", revisao: 0, template_versao: 1, vendedor_nome: "Olver", created_at: "2026-11-20T11:00:00Z" }];
   const enviada = detalheTs({ situacao: "enviada", revisao_atual: 1, valor_estimado: 6965.05, enviada_em: "2026-11-20T12:00:00Z", validade_ate: "2026-11-30", revisoes: revs });
   const planilha = await planilhaDoServidor(false);
@@ -634,7 +632,7 @@ await caso("DETALHE TS enviada: revisões listadas SEM link de PDF; ações de s
   const t = textoDe(r);
   assert.match(t, /Rev\. 1.*\(atual\)/);
   assert.match(t, /Rev\. 0/);
-  assert.equal(r.root.findAll((n) => n.type === "a").length, 0);
+  assert.deepEqual(r.root.findAll((n) => n.type === "a").map((a) => a.props.href), ["/api/comercial/propostas/p1/pdf", "/api/comercial/propostas/p1/pdf?rev=1", "/api/comercial/propostas/p1/pdf?rev=0"]);
   assert.ok(botaoPorTexto(r, "Aceita") && botaoPorTexto(r, "Recusada"));
   assert.equal(porData(r, "data-marcar-enviada").length, 0);
   const rev = await montarDetalhe(enviada, planilha, { planilha: { origem: "revisao", planilha, erro: null } });

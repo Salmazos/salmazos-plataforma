@@ -4,15 +4,14 @@ import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { ROTULO_MODELO, ROTULO_SITUACAO, numeroComRevisao, type SituacaoProposta } from "@/lib/propostas";
 import { MSG_PDF_TS_INDISPONIVEL, PDF_TS_DISPONIVEL, type ConteudoTs } from "@/lib/propostaTs";
-import { numeroClausulaAdicionalMot } from "@/lib/propostaMot";
 import type { PlanilhaTsDetalhe } from "@/lib/propostaServico";
 import CamposPropostaTs, { bloqueioTs, camposTsDeProposta, conteudoTsDoForm, validadeTsDoForm, type CamposTsForm, type EstadoPreviaTs } from "@/components/propostas/CamposPropostaTs";
 import { PlanilhaTsView } from "@/components/propostas/PlanilhaTsView";
+import ModalMarcarEnviadaTs from "@/components/propostas/ModalMarcarEnviadaTs";
 import ModalSituacaoProposta, { type AcaoSituacao } from "@/components/propostas/ModalSituacaoProposta";
 import { Aviso, btnPerigo, btnPrimario, btnSecundario, cardStyle, fmtDataHora, fmtMoeda, lerResposta, SeloTeste, SituacaoBadge, ValidadeTexto } from "@/components/propostas/propostasUi";
 
-// Detalhe da proposta de Terceirização (variante do detalhe do MOT). Enquanto o PDF da Terceirização não existe (etapa 2E), "Marcar como enviada" fica desabilitado e a
-// rota também recusa; o PDF do rascunho e das revisões não é oferecido.
+// Detalhe da proposta de Terceirização (variante do detalhe do MOT): PDF do rascunho e de cada revisão e "Marcar como enviada" sem digitar valor.
 
 interface Revisao { id: string; revisao: number; template_versao: number; vendedor_nome: string | null; created_at: string }
 interface Historico { id: string; de: string | null; para: string; autor_nome: string | null; observacao: string | null; created_at: string }
@@ -53,6 +52,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
   const [erroEdicao, setErroEdicao] = useState("");
   const salvandoAgora = useRef(false);
   const [acao, setAcao] = useState<AcaoSituacao | null>(null);
+  const [modalEnviada, setModalEnviada] = useState(false);
 
   const aberta = d.situacao === "enviada" || d.situacao === "em_negociacao";
   const escreve = !somenteLeitura;
@@ -102,7 +102,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
         return;
       }
       setEditando(false);
-      onAviso(d.situacao === "rascunho" ? null : `Revisão ${d.revisao_atual + 1} emitida.${r.json.aviso ? ` ${r.json.aviso}` : ""}`);
+      onAviso(d.situacao === "rascunho" ? null : `Revisão ${d.revisao_atual + 1} emitida. Gere o PDF desta revisão para enviar ao cliente.${r.json.aviso ? ` ${r.json.aviso}` : ""}`);
       await onRecarregar();
     } catch {
       setErroEdicao("Não foi possível salvar.");
@@ -121,6 +121,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
         if (r.status === 409 && !/percentua/i.test(r.json.error ?? "")) await onRecarregar();
         return r.json.error ?? "Não foi possível alterar a situação.";
       }
+      setModalEnviada(false);
       setAcao(null);
       onAviso(r.json.aviso ?? null);
       await onRecarregar();
@@ -130,6 +131,9 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
     }
   }
 
+  // Mesma regra do MOT: rascunho gera do conteúdo atual; as demais só têm PDF se foram enviadas (têm revisão).
+  const urlPdf = `/api/comercial/propostas/${d.id}/pdf`;
+  const temPdf = PDF_TS_DISPONIVEL && (d.situacao === "rascunho" || d.revisoes.length > 0);
   const rotuloVigencia = planilha?.origem === "revisao" ? "Planilha desta revisão, com os percentuais em vigor desde" : "Cálculo de hoje, com os percentuais em vigor desde";
   const semPercentuais = !!planilha?.erro && /percentua/i.test(planilha.erro);
 
@@ -146,10 +150,11 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
           </div>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {temPdf && <a href={urlPdf} target="_blank" rel="noopener noreferrer" data-pdf-ts style={{ ...btnSecundario, textDecoration: "none", display: "inline-block" }}>{d.situacao === "rascunho" ? "Gerar PDF do rascunho" : `Gerar PDF (Rev. ${d.revisao_atual})`}</a>}
           {escreve && podeEditar && !editando && <button style={btnSecundario} onClick={abrirEdicao}>Editar</button>}
           {escreve && d.situacao === "rascunho" && (
             <button data-marcar-enviada style={{ ...btnPrimario, opacity: PDF_TS_DISPONIVEL ? 1 : 0.5, cursor: PDF_TS_DISPONIVEL ? "pointer" : "not-allowed" }} disabled={!PDF_TS_DISPONIVEL}
-              title={PDF_TS_DISPONIVEL ? undefined : MSG_PDF_TS_INDISPONIVEL}>Marcar como enviada</button>
+              title={PDF_TS_DISPONIVEL ? undefined : MSG_PDF_TS_INDISPONIVEL} onClick={() => setModalEnviada(true)}>Marcar como enviada</button>
           )}
           {escreve && aberta && <button style={btnPrimario} onClick={() => setAcao("aceita")}>Aceita</button>}
           {escreve && aberta && <button style={btnPerigo} onClick={() => setAcao("recusada")}>Recusada</button>}
@@ -219,6 +224,10 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
               {par("Vencimento da fatura", `dia ${[...(d.conteudo?.condicoes?.vencimentos_dias ?? [15, 30])].sort((a, b) => a - b).join(" e dia ")}`)}
               {par("Antecedência", `${d.conteudo?.condicoes?.antecedencia_dias ?? 5} dias antes do pagamento`)}
               {par("Cargo na assinatura", d.conteudo?.cargo_supervisao || "Cargo do perfil do vendedor")}
+              {par("CNPJ do cliente", d.conteudo?.cliente_cnpj)}
+              {par("Endereço do cliente", d.conteudo?.cliente_endereco)}
+              {par("Supervisão técnica", d.conteudo?.supervisao_tecnica)}
+              {par("Cláusula de cobertura", d.conteudo?.clausula_cobertura === false ? "Não" : "Sim")}
             </div>
           </div>
 
@@ -226,7 +235,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
             <div style={{ borderTop: "1px solid #F3F4F6", marginTop: 14, paddingTop: 14 }}>
               <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Cláusulas adicionais</div>
               {d.conteudo?.clausulas_adicionais?.map((c, i) => (
-                <div key={i} style={{ fontSize: 14, color: "#111827", marginBottom: 6 }}><strong>{numeroClausulaAdicionalMot(i)}</strong> {c}</div>
+                <div key={i} style={{ fontSize: 14, color: "#111827", marginBottom: 6 }}><strong>{`1.${(d.conteudo?.clausula_cobertura === false ? 4 : 5) + i}`}</strong> {c}</div>
               ))}
             </div>
           )}
@@ -239,6 +248,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
           {d.revisoes.length === 0 ? <span style={{ color: "#6B7280", fontSize: 14 }}>Ainda não enviada.</span> : d.revisoes.map((r) => (
             <div key={r.id} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", borderTop: "1px solid #F3F4F6", fontSize: 14 }}>
               <span><strong>Rev. {r.revisao}</strong>{r.revisao === d.revisao_atual ? " (atual)" : ""} · {fmtDataHora(r.created_at)}</span>
+              {PDF_TS_DISPONIVEL && <a href={`${urlPdf}?rev=${r.revisao}`} target="_blank" rel="noopener noreferrer" data-pdf-ts style={{ color: "#B45309", fontWeight: 700 }}>Ver PDF</a>}
             </div>
           ))}
         </div>
@@ -253,6 +263,15 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
         </div>
       </div>
 
+      {modalEnviada && (
+        <ModalMarcarEnviadaTs
+          numero={d.numero} clienteNome={d.cliente_nome} validadeDias={d.validade_dias} hoje={hoje}
+          planilha={planilha?.origem === "hoje" ? planilha.planilha : null}
+          erroCalculo={planilha?.origem === "hoje" ? planilha.erro : "Não foi possível calcular o valor desta proposta. Recarregue a página."}
+          vendedorTemTelefone={!!d.vendedor_telefone?.trim()} temFunil={temFunil && !teste} teste={teste}
+          onClose={() => setModalEnviada(false)} onConfirmar={() => mudarSituacao({ para: "enviada" })}
+        />
+      )}
       {acao && <ModalSituacaoProposta acao={acao} temFunil={temFunil && !teste} exigeMotivo={oportunidadeAbertaPropria} onClose={() => setAcao(null)} onConfirmar={(dados) => mudarSituacao({ para: acao, ...dados })} />}
     </div>
   );

@@ -118,7 +118,7 @@ function desenharLinhaOrcamento(e: Escritor, f: SnapshotMot["funcoes"][number]) 
 // clientes) e o cabeçalho do R&S não mudam.
 export const COR_FAIXA_VALOR = rgb(0.93, 0.93, 0.93);
 export const COR_FAIXA_TOTAL = rgb(0.89, 0.89, 0.89);
-function desenharFaixaValor(e: Escritor, rotulo: string, centavos: number, extenso: string, total = false) {
+export function desenharFaixaValor(e: Escritor, rotulo: string, centavos: number, extenso: string, total = false) {
   const recuo = total ? 14 : 8;
   const linhasExtenso = quebrar(`(${extenso})`, e.regular, 8.5, CW - recuo - 8);
   const altura = 10 + 14 + linhasExtenso.length * 10.5 + 6;
