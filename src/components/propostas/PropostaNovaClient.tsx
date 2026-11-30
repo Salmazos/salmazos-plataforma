@@ -21,7 +21,7 @@ interface ClienteOpc { origem: "cliente"; cliente_id: string; nome: string; cida
 const ehCliente = (x: EmpresaOpc | ClienteOpc): x is ClienteOpc => (x as ClienteOpc).origem === "cliente";
 interface EmpresaOpc { id: string; nome: string; contatos: Contato[]; oportunidade_aberta?: { id: string; vendedor_nome: string | null; etapa: string } | null; teste?: boolean }
 
-// gestor: só ele vê o modelo MOT ("Em teste"), e só o habilita com uma empresa de TESTE escolhida. O servidor confere de novo (vendedor nunca cria MOT).
+// gestor: só ele usa MOT e TS, em empresa real ou de teste. O servidor confere de novo (quem não é diretoria nunca cria MOT nem TS).
 export default function PropostaNovaClient({ meuNome, gestor = false }: { meuNome: string; gestor?: boolean }) {
   const router = useRouter();
   const [modelo, setModelo] = useState<ModeloProposta>("RS");
@@ -73,9 +73,9 @@ export default function PropostaNovaClient({ meuNome, gestor = false }: { meuNom
     };
   }, [busca]);
 
-  // MOT e TS só valem para o gestor com empresa de teste escolhida; fora disso a tela volta sozinha para o R&S (nunca prepara um modelo que o servidor recusaria).
-  const motLiberado = gestor && empresa?.teste === true;
-  const modeloAtual: ModeloProposta = (modelo === "MOT" || modelo === "TS") && !motLiberado ? "RS" : modelo;
+  // A tela nunca prepara um modelo que o servidor recusaria: fora da liberação ela volta sozinha para o R&S.
+  const liberado = (m: ModeloProposta) => MODELOS_ATIVOS.includes(m) || (gestor && (m === "MOT" || m === "TS"));
+  const modeloAtual: ModeloProposta = liberado(modelo) ? modelo : "RS";
 
   // Preenche SÓ os campos vazios da MESMA empresa com os dados do cadastro (nunca sobrescreve o que o vendedor digitou). Os três formulários recebem o mesmo A/C;
   // CNPJ e endereço existem no R&S e no TS.
@@ -264,14 +264,13 @@ export default function PropostaNovaClient({ meuNome, gestor = false }: { meuNom
         <div style={labelStyle}>Modelo</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 10 }}>
           {MODELOS.map((m) => {
-            const noTeste = (m === "MOT" || m === "TS") && gestor && !MODELOS_ATIVOS.includes(m);
-            const ativo = MODELOS_ATIVOS.includes(m) || (noTeste && motLiberado);
+            const ativo = liberado(m);
             const sel = modeloAtual === m;
             return (
               <button key={m} type="button" disabled={!ativo} data-modelo={m} onClick={() => ativo && setModelo(m)}
                 style={{ textAlign: "left", padding: 12, borderRadius: 10, border: sel ? "2px solid #FFB800" : "1px solid #D1D5DB", background: ativo ? "#fff" : "#F9FAFB", color: ativo ? "#111827" : "#9CA3AF", cursor: ativo ? "pointer" : "not-allowed" }}>
                 <div style={{ fontWeight: 800 }}>{ROTULO_MODELO[m]}</div>
-                <div style={{ fontSize: 12 }}>{noTeste ? (motLiberado ? "Em teste" : "Em teste (escolha uma empresa de teste)") : ativo ? "Disponível" : "Em breve"}</div>
+                <div style={{ fontSize: 12 }}>{ativo ? "Disponível" : "Em breve"}</div>
               </button>
             );
           })}
@@ -348,13 +347,13 @@ export default function PropostaNovaClient({ meuNome, gestor = false }: { meuNom
         <div style={{ ...cardStyle, marginBottom: 16 }}>
           {modeloAtual === "TS" ? (
             <>
-              <Aviso tipo="alerta">Modelo em teste: esta proposta sai como TESTE-TS-..., fora das listas dos vendedores e sem efeito no Funil.</Aviso>
+              {empresa.teste && <Aviso tipo="alerta">Empresa de teste: esta proposta sai como TESTE-TS-..., fora das listas dos vendedores e sem efeito no Funil.</Aviso>}
               <SeletorModeloSalvo key={`TS-${empresa.id}`} modelo="TS" onAplicar={aplicarModelo} />
               <CamposPropostaTs valor={camposTs} onChange={setCamposTs} gestor={gestor} contatos={empresa.contatos} contatoId={contatoId} onContato={setContatoId} onPrevia={setPreviaTs} />
             </>
           ) : modeloAtual === "MOT" ? (
             <>
-              <Aviso tipo="alerta">Modelo em teste: esta proposta sai como TESTE-MOT-..., fora das listas dos vendedores e sem efeito no Funil.</Aviso>
+              {empresa.teste && <Aviso tipo="alerta">Empresa de teste: esta proposta sai como TESTE-MOT-..., fora das listas dos vendedores e sem efeito no Funil.</Aviso>}
               <SeletorModeloSalvo key={`MOT-${empresa.id}`} modelo="MOT" onAplicar={aplicarModelo} />
               <CamposPropostaMot valor={camposMot} onChange={setCamposMot} contatos={empresa.contatos} contatoId={contatoId} onContato={setContatoId} onPrevia={setPreviaMot} />
             </>

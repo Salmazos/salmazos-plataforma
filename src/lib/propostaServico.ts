@@ -312,7 +312,7 @@ export async function snapshotParaPdf(svc: Svc, p: PropostaLinha, revisao: numbe
 export async function criarRascunho(svc: Svc, ctx: ContextoPropostas, d: z.infer<typeof propostaCreateSchema>): Promise<Resultado<PropostaLinha>> {
   if (!ctx.podeEscrever) return falha(403, MSG_SO_ACOMPANHA_PROPOSTAS);
   if (!ctx.unidadeId) return falha(400, "Seu perfil não tem unidade definida.");
-  // MOT fora da chave do harness: a decisão depende de ser gestor E a empresa ser de teste, então fica para depois de ler a empresa (abaixo).
+  // MOT e TS fora da chave do harness: só o gestor; a conferência fica para depois de ler a empresa (abaixo).
   const modeloLivre = modeloDisponivel(d.modelo);
   if (!modeloLivre && d.modelo !== "MOT" && d.modelo !== "TS") return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
   let conteudo = modeloLivre ? validarConteudo(d.modelo, d.conteudo) : null;
@@ -388,6 +388,8 @@ export async function editarProposta(svc: Svc, ctx: ContextoPropostas, p: Propos
   const modo = modoEdicao(p.situacao as SituacaoProposta);
   if (!modo) return falha(409, `Uma proposta ${ROTULO_SITUACAO[p.situacao as SituacaoProposta].toLowerCase()} não pode mais ser editada.`);
   if (d.updated_at !== p.updated_at) return falha(409, "A proposta foi alterada desde que você a abriu. Recarregue e tente de novo.");
+  // A trava vale para QUALQUER edição de MOT/TS, não só quando o conteúdo vem junto (validade ou A/C também gravam e podem emitir revisão).
+  if (!modeloDisponivel(p.modelo, { gestor: ctx.gestor, teste: p.teste === true })) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
 
   let conteudo = p.conteudo;
   if (d.conteudo !== undefined) {
@@ -813,10 +815,12 @@ export async function mudarSituacao(svc: Svc, ctx: ContextoPropostas, p: Propost
 }
 
 // ── Prévia do cálculo do MOT (não grava nada) ───────────────────────────────────────────────────────────────────────────────────
-// Quem pode escrever em Propostas vê o cálculo da função enquanto preenche. Usa os percentuais vigentes HOJE (a mesma leitura da criação/envio) e a mesma
+// Só quem pode usar o MOT (gestor com direito de escrever) vê o cálculo enquanto preenche. Usa os percentuais vigentes HOJE (a mesma leitura da criação/envio) e a mesma
 // montarSnapshotMot; sem percentuais vigentes devolve o mesmo 409 do servidor. Os percentuais não saem: só os valores de cada linha.
 export async function previaMot(svc: Svc, ctx: ContextoPropostas, salarios: (number | null)[]): Promise<Resultado<PreviaMot>> {
   if (!ctx.podeEscrever) return falha(403, MSG_SO_ACOMPANHA_PROPOSTAS);
+  // O resultado revela o preço calculado com os percentuais: a mesma trava da criação.
+  if (!modeloDisponivel("MOT", { gestor: ctx.gestor })) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
   const par = await parametrosMotVigentes(svc, hojeSaoPaulo());
   if (!par.ok) return par;
   try {

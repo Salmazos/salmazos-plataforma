@@ -1,4 +1,4 @@
-// Verificação da Etapa 2D (telas do MOT) no que é do SERVIDOR: rota de prévia do cálculo, trava do MOT (só gestor + empresa de teste), envio sem digitar valor,
+// Verificação da Etapa 2D (telas do MOT) no que é do SERVIDOR: rota de prévia do cálculo, trava do MOT (só gestor, em empresa real ou de teste), envio sem digitar valor,
 // detalhe com planilha, aba de percentuais (API) e ligações das telas. O banco é o em memória do harness (scripts/harness-mot/memdb.mjs): nada toca o Supabase real.
 // Rodar: HARNESS_COMPONENTES_REAIS=1 node --no-warnings --import ./scripts/harness-mot/register.mjs scripts/verificar-propostas-mot-telas.mts
 import assert from "node:assert/strict";
@@ -182,7 +182,7 @@ const funcaoPrevia = (r: Chamada, i: number) => r.body.data.funcoes[i];
 // ═══ 1) Prévia do cálculo ════════════════════════════════════════════════════
 await caso("prévia: R$ 1.000,00 → NF 1.889,64 e R$ 3.200,00 → NF 6.046,93 (cada função), mas o total mensal é o da PLANILHA ÚNICA sobre a soma (R$ 4.200,00 → 7.936,59); mesma conta da calculadora e do snapshot", async () => {
   const db = novoDb();
-  const r = await previa(db, "u-v", { salarios_centavos: [100000, 320000] });
+  const r = await previa(db, "u-gc", { salarios_centavos: [100000, 320000] });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(funcaoPrevia(r, 0).total_nf_centavos, 188964);
   assert.equal(funcaoPrevia(r, 1).total_nf_centavos, 604693);
@@ -204,7 +204,7 @@ await caso("prévia: R$ 1.000,00 → NF 1.889,64 e R$ 3.200,00 → NF 6.046,93 (
   assert.equal(snap.total_mensal_centavos, r.body.data.total_mensal_centavos);
 });
 await caso("prévia: função sem salário volta null na mesma posição (a tela não se perde) e não entra no total", async () => {
-  const r = await previa(novoDb(), "u-v", { salarios_centavos: [null, 100000, null] });
+  const r = await previa(novoDb(), "u-gc", { salarios_centavos: [null, 100000, null] });
   assert.equal(r.status, 200);
   assert.deepEqual([r.body.data.funcoes[0], r.body.data.funcoes[2]], [null, null]);
   assert.equal(r.body.data.funcoes[1].total_nf_centavos, 188964);
@@ -212,7 +212,7 @@ await caso("prévia: função sem salário volta null na mesma posição (a tela
 });
 await caso("prévia: NUNCA devolve percentuais (nenhuma chave *_bp, 'percentual', nem os nomes dos parâmetros), só valores em centavos", async () => {
   const db = novoDb();
-  const r = await previa(db, "u-v", { salarios_centavos: [100000, 250000, 900000000] });
+  const r = await previa(db, "u-gc", { salarios_centavos: [100000, 250000, 900000000] });
   assert.equal(r.status, 200);
   const texto = JSON.stringify(r.body);
   assert.doesNotMatch(texto, PROIBIDO_NA_PREVIA, texto.slice(0, 200));
@@ -223,17 +223,17 @@ await caso("prévia: NUNCA devolve percentuais (nenhuma chave *_bp, 'percentual'
 await caso("prévia: não grava nada (nenhum insert/update/delete, nenhuma auditoria, nenhum contador, nenhuma proposta)", async () => {
   const db = novoDb();
   const antes = JSON.stringify(db.tabelas);
-  assert.equal((await previa(db, "u-v", { salarios_centavos: [100000] })).status, 200);
+  assert.equal((await previa(db, "u-gc", { salarios_centavos: [100000] })).status, 200);
   assert.equal(semEscritas(db).length, 0);
   assert.equal(JSON.stringify(db.tabelas), antes);
   assert.deepEqual(db.rpcChamadas.map((c: any) => c.rpc), ["parametros_mot_vigentes"]);
 });
 await caso("prévia: teto de R$ 10.000.000,00 aceito; acima, zero, negativo, fracionário, texto, lista vazia/só nulos e mais de 20 funções → 400 em português e sem consulta ao banco", async () => {
   const db = novoDb();
-  assert.equal((await previa(db, "u-v", { salarios_centavos: [salarioDoTeto] })).status, 200);
+  assert.equal((await previa(db, "u-gc", { salarios_centavos: [salarioDoTeto] })).status, 200);
   const consultasAntes = db.rpcChamadas.length;
   const recusa = async (corpo: unknown, trecho: RegExp) => {
-    const r = await previa(db, "u-v", corpo);
+    const r = await previa(db, "u-gc", corpo);
     assert.equal(r.status, 400, JSON.stringify(corpo));
     assert.match(r.body.error, trecho, r.body.error);
     assert.doesNotMatch(r.body.error, /invalid|expected|undefined|\[object|ZodError/i);
@@ -248,13 +248,13 @@ await caso("prévia: teto de R$ 10.000.000,00 aceito; acima, zero, negativo, fra
   await recusa({ salarios_centavos: Array.from({ length: 21 }, () => 100000) }, /no máximo 20/);
   await recusa({}, /funções|salários/i);
   await recusa(null, /funções|salários/i);
-  assert.equal((await previa(db, "u-v", { salarios_centavos: Array.from({ length: 20 }, () => 100000) })).status, 200, "20 funções é o limite aceito");
+  assert.equal((await previa(db, "u-gc", { salarios_centavos: Array.from({ length: 20 }, () => 100000) })).status, 200, "20 funções é o limite aceito");
   assert.equal(db.rpcChamadas.length, consultasAntes + 1, "só o pedido válido de 20 funções consultou os percentuais");
 });
 await caso("prévia: SEM percentuais vigentes (tabela vazia ou só vigência futura) → 409 com a mesma mensagem do servidor ('peça à diretoria para cadastrá-los'), sem inventar valor", async () => {
   for (const linhas of [[], [{ ...PARAMETROS_SEED(), id: "futura", vigente_desde: mais(30) }]]) {
     const db = novoDb({ proposta_mot_parametros: linhas });
-    const r = await previa(db, "u-v", { salarios_centavos: [100000] });
+    const r = await previa(db, "u-gc", { salarios_centavos: [100000] });
     assert.equal(r.status, 409);
     assert.equal(r.body.error, "Não há percentuais do MOT vigentes para esta data. Peça à diretoria para cadastrá-los.");
     assert.equal(r.body.data, undefined);
@@ -262,11 +262,11 @@ await caso("prévia: SEM percentuais vigentes (tabela vazia ou só vigência fut
 });
 await caso("prévia: percentuais cadastrados com defeito → 500 claro ('Avise a diretoria'), sem valor", async () => {
   const db = novoDb({ proposta_mot_parametros: [{ ...PARAMETROS_SEED(), fgts_bp: 99999 }] });
-  const r = await previa(db, "u-v", { salarios_centavos: [100000] });
+  const r = await previa(db, "u-gc", { salarios_centavos: [100000] });
   assert.equal(r.status, 500);
   assert.match(r.body.error, /Avise a diretoria/);
 });
-await caso("prévia: acesso — sem login 401; sem acesso a Propostas 403; só acompanha (diretoria sem perfil comercial nem liberação) 403 'só acompanha'; quem escreve (vendedor, gestor liberado) 200", async () => {
+await caso("prévia: acesso — sem login 401; sem acesso a Propostas 403; só acompanha (diretoria sem perfil comercial nem liberação) 403 'só acompanha'; quem escreve e é diretoria 200; quem escreve e NÃO é diretoria 400", async () => {
   const db = dbComLeitor();
   const corpo = { salarios_centavos: [100000] };
   assert.equal((await previa(db, null, corpo)).status, 401);
@@ -275,35 +275,37 @@ await caso("prévia: acesso — sem login 401; sem acesso a Propostas 403; só a
   assert.equal(leitor.status, 403);
   assert.equal(leitor.body.error, "Seu perfil só acompanha as propostas, não cria.");
   assert.equal(leitor.body.data, undefined);
-  for (const u of ["u-v", "u-g", "u-gc"]) assert.equal((await previa(db, u, corpo)).status, 200, u);
+  for (const u of ["u-g", "u-gc"]) assert.equal((await previa(db, u, corpo)).status, 200, u);
+  const consultas = db.rpcChamadas.length;
+  const vendedor = await previa(db, "u-v", corpo);
+  assert.equal(vendedor.status, 400);
+  assert.equal(vendedor.body.error, MENSAGEM_MODELO_INDISPONIVEL);
+  assert.equal(vendedor.body.data, undefined, "nenhum valor sai");
+  assert.equal(db.rpcChamadas.length, consultas, "recusado antes de ler os percentuais");
 });
 await caso("prévia usa a vigência de HOJE: uma vigência futura não entra, e uma vigência que começa hoje passa a valer", async () => {
   const db = novoDb({ proposta_mot_parametros: [PARAMETROS_SEED(), { ...PARAMETROS_SEED(), id: "futura", vigente_desde: mais(30), taxa_administrativa_bp: 5000 }] });
-  assert.equal((await previa(db, "u-v", { salarios_centavos: [100000] })).body.data.funcoes[0].total_nf_centavos, 188964);
+  assert.equal((await previa(db, "u-gc", { salarios_centavos: [100000] })).body.data.funcoes[0].total_nf_centavos, 188964);
   db.tabelas.proposta_mot_parametros.push({ ...PARAMETROS_SEED(), id: "hoje", vigente_desde: HOJE, taxa_administrativa_bp: 1500, created_at: "2026-11-20T10:00:00Z" });
-  const r = await previa(db, "u-v", { salarios_centavos: [100000] });
+  const r = await previa(db, "u-gc", { salarios_centavos: [100000] });
   assert.equal(r.body.data.vigente_desde, HOJE);
   assert.notEqual(r.body.data.funcoes[0].total_nf_centavos, 188964);
 });
 
-// ═══ 2) Trava: MOT só para gestor + empresa de teste ═════════════════════════
-await caso("trava (unidade): modeloDisponivel('MOT', {gestor, teste}) só é true com os DOIS; sem contexto segue como antes; o TS segue a MESMA trava (gestor + empresa de teste, 2C) e a chave do MOT não o liga; R&S sempre", () => comMot(async () => {
-  assert.equal(modeloDisponivel("MOT", { gestor: true, teste: true }), true);
-  for (const ctx of [{ gestor: true, teste: false }, { gestor: false, teste: true }, { gestor: true }, { teste: true }, {}, undefined]) {
-    assert.equal(modeloDisponivel("MOT", ctx as any), false, JSON.stringify(ctx));
-  }
-  // TS (2C): mesma trava do MOT (gestor E empresa de teste), com chave de harness PRÓPRIA; ligar a chave do MOT não liga o TS.
-  assert.equal(modeloDisponivel("TS", { gestor: true, teste: true }), true);
-  for (const ctx of [{ gestor: true, teste: false }, { gestor: false, teste: true }, { gestor: true }, { teste: true }, {}, undefined]) {
-    assert.equal(modeloDisponivel("TS", ctx as any), false, `TS ${JSON.stringify(ctx)}`);
+// ═══ 2) Trava: MOT só para o gestor ═════════════════════════
+await caso("trava (unidade): modeloDisponivel('MOT' e 'TS') só é true para o GESTOR, em empresa real ou de teste; quem não é gestor é sempre false, com qualquer empresa; a chave do MOT não liga o TS; R&S sempre", () => comMot(async () => {
+  for (const m of ["MOT", "TS"]) {
+    for (const ctx of [{ gestor: true, teste: true }, { gestor: true, teste: false }, { gestor: true }]) assert.equal(modeloDisponivel(m, ctx), true, `${m} ${JSON.stringify(ctx)}`);
+    for (const ctx of [{ gestor: false, teste: true }, { gestor: false, teste: false }, { gestor: false }, { teste: true }, {}, undefined]) assert.equal(modeloDisponivel(m, ctx as any), false, `${m} ${JSON.stringify(ctx)}`);
   }
   assert.equal(modeloDisponivel("RS"), true);
   assert.equal(modeloDisponivel("RS", { gestor: false, teste: false }), true);
   assert.equal(modeloDisponivel("XX", { gestor: true, teste: true }), false);
-  assert.deepEqual(MODELOS_ATIVOS, ["RS"], "MODELOS_ATIVOS continua só com o R&S");
+  assert.deepEqual(MODELOS_ATIVOS, ["RS"], "MODELOS_ATIVOS continua só com o R&S: o MOT não é de todos");
   assert.equal(validarConteudo("MOT", conteudoMot()).ok, false);
   assert.equal(validarConteudo("MOT", conteudoMot(), { gestor: true, teste: true }).ok, true);
-  assert.equal(validarConteudo("MOT", conteudoMot(), { gestor: true, teste: false }).ok, false);
+  assert.equal(validarConteudo("MOT", conteudoMot(), { gestor: true, teste: false }).ok, true);
+  assert.equal(validarConteudo("MOT", conteudoMot(), { gestor: false, teste: false }).ok, false);
 }, {}));
 await caso("trava (API, SEM chave do harness): vendedor recusado em empresa real (400) e em empresa de teste (404, ela nem existe para ele); nada é criado e nenhum número é gasto", async () => {
   const db = dbComLeitor();
@@ -320,14 +322,15 @@ await caso("trava (API, SEM chave do harness): vendedor recusado em empresa real
     assert.equal(db.tabelas.proposta_contadores_teste.length, 0);
   }, {});
 });
-await caso("trava (API, SEM chave do harness): GESTOR em empresa REAL é recusado (400) e nada é criado; em empresa de TESTE passa (201) como TESTE-MOT-0001/aa, sem gastar o número real do MOT", async () => {
+await caso("trava (API, SEM chave do harness): GESTOR cria em empresa REAL (número real) e em empresa de TESTE (TESTE-MOT-0001/aa, sem gastar o real); o vendedor segue recusado e não gasta número", async () => {
   const db = dbComLeitor();
   await comMot(async () => {
-    const real = await criar(db, "u-g");
-    assert.equal(real.status, 400);
-    assert.equal(real.body.error, MENSAGEM_MODELO_INDISPONIVEL);
+    // o vendedor primeiro: nada é criado e nenhum número sai
+    assert.equal((await criar(db, "u-v")).status, 400);
+    assert.equal((await criar(db, "u-v", {}, EMP_TESTE)).status, 404);
     assert.equal(db.tabelas.propostas.length, 0);
-    assert.equal(db.rpcChamadas.length, 0, "recusada antes de gastar qualquer número");
+    assert.equal(db.rpcChamadas.length, 0);
+    assert.equal(ultimoUnico(db), ULTIMO_UNICO);
     const teste = await criar(db, "u-g", {}, EMP_TESTE);
     assert.equal(teste.status, 201, JSON.stringify(teste.body));
     assert.equal(teste.body.data.numero, `TESTE-MOT-0001/${AA}`);
@@ -340,25 +343,32 @@ await caso("trava (API, SEM chave do harness): GESTOR em empresa REAL é recusad
     assert.deepEqual(db.rpcChamadas.map((c: any) => c.rpc), ["criar_proposta_teste"]);
     // quem só acompanha (diretoria sem perfil comercial nem liberação) nunca cria
     assert.equal((await criar(db, "u-leitor", {}, EMP_TESTE)).status, 403);
+    assert.equal((await criar(db, "u-leitor")).status, 403);
     // gestor com Funil também: a proposta de teste nunca liga a oportunidade
     const gc = await criar(db, "u-gc", {}, EMP_TESTE);
     assert.equal(gc.status, 201);
     assert.equal(gc.body.data.numero, `TESTE-MOT-0002/${AA}`);
     assert.equal(gc.body.data.oportunidade_id, null);
     assert.equal(db.tabelas.oportunidades.length, 0);
+    const real = await criar(db, "u-gc");
+    assert.equal(real.status, 201, JSON.stringify(real.body));
+    assert.equal(real.body.data.numero, `DC-MOT-0072/${AA}`);
+    assert.equal(real.body.data.teste, false);
+    assert.equal(ultimoUnico(db), ULTIMO_UNICO + 1);
   }, {});
 });
-await caso("trava em PRODUÇÃO (NODE_ENV=production / VERCEL_ENV=production + chave do harness ligada): a chave é ignorada, vendedor e gestor em empresa real seguem recusados; gestor em empresa de teste passa (a trava da 2D não depende da chave)", async () => {
+await caso("trava em PRODUÇÃO (NODE_ENV=production / VERCEL_ENV=production + chave do harness ligada): a chave é ignorada e o vendedor segue recusado (400 na empresa real, 404 na de teste); o gestor passa nas duas", async () => {
   for (const env of [{ HARNESS_PROPOSTA_MOT: "1", NODE_ENV: "production" }, { HARNESS_PROPOSTA_MOT: "1", VERCEL_ENV: "production", VERCEL: "1" }] as Record<string, string>[]) {
     const db = dbComLeitor();
     await comMot(async () => {
       assert.equal(chaveHarnessMotLigada(), false);
       assert.equal((await criar(db, "u-v")).status, 400, "vendedor, empresa real");
-      assert.equal((await criar(db, "u-g")).status, 400, "gestor, empresa real");
+      assert.equal((await criar(db, "u-v", {}, EMP_TESTE)).status, 404, "vendedor, empresa de teste");
+      assert.equal((await previa(db, "u-v", { salarios_centavos: [100000] })).status, 400, "vendedor, prévia");
       assert.equal(db.tabelas.propostas.length, 0);
+      assert.equal((await criar(db, "u-g")).status, 201, "gestor, empresa real");
       assert.equal((await criar(db, "u-g", {}, EMP_TESTE)).status, 201, "gestor, empresa de teste");
-      assert.equal(db.tabelas.propostas.length, 1);
-      assert.equal(db.tabelas.propostas[0].teste, true);
+      assert.deepEqual(db.tabelas.propostas.map((x: any) => x.teste), [false, true]);
     }, env);
   }
 });
@@ -382,18 +392,22 @@ await caso("trava: R&S não muda — vendedor cria R&S normalmente (VE-... real)
     assert.match(mistura.body.error, /pelo menos uma função/);
   }, {});
 });
-await caso("trava: proposta MOT REAL (linha antiga/semeada) não pode ser editada fora do harness (400 'Modelo ainda não disponível.'); a de TESTE edita normalmente pelo gestor dono", async () => {
+await caso("trava: proposta MOT de VENDEDOR (linha antiga/semeada) não pode ser editada fora do harness (400 'Modelo ainda não disponível.'); a de TESTE edita normalmente pelo gestor dono", async () => {
   const db = dbComLeitor();
   await comMot(async () => {
     const teste = await criar(db, "u-g", {}, EMP_TESTE);
     const ed = await patch(db, "u-g", teste.body.data.id, { conteudo: conteudoMot({ funcoes: [funcao(), funcao({ area: "ADMINISTRATIVO", salario_centavos: 250000 })] }) });
     assert.equal(ed.status, 200, JSON.stringify(ed.body));
     assert.equal(ed.body.data.conteudo.funcoes.length, 2);
-    // uma proposta MOT REAL só existe por semente/harness; sem a chave, a edição é recusada
+    // proposta MOT de quem não é diretoria (só existe por semente/harness): sem a chave, a edição é recusada
     const real = (await comMot(async () => criar(db, "u-v"), { HARNESS_PROPOSTA_MOT: "1" })).body.data;
     const recusada = await patch(db, "u-v", real.id, { conteudo: conteudoMot() });
     assert.equal(recusada.status, 400);
     assert.equal(recusada.body.error, MENSAGEM_MODELO_INDISPONIVEL);
+    // sem mandar o conteúdo (só validade ou A/C) também é recusado, e nada é gravado
+    const antes = structuredClone(proposta(db, real.id));
+    for (const corpo of [{ validade_dias: 30 }, { aos_cuidados: "Outra pessoa" }]) assert.equal((await patch(db, "u-v", real.id, corpo)).status, 400, JSON.stringify(corpo));
+    assert.deepEqual(proposta(db, real.id), antes);
   }, {});
 });
 
@@ -497,18 +511,20 @@ await caso("percentuais (API da aba): só gestor lê e grava (vendedor 403); dat
 });
 
 // ═══ 6) Ligações das telas (fonte) ═══════════════════════════════════════════
-await caso("fonte: a aba 'Percentuais do MOT' só existe dentro do bloco do gestor e só renderiza com gestor; a tela Nova proposta só habilita o MOT para gestor com empresa de teste; MODELOS_ATIVOS segue literalmente [\"RS\"]", () => {
+await caso("fonte: a aba 'Percentuais do MOT' só existe dentro do bloco do gestor e só renderiza com gestor; a tela Nova proposta só habilita o MOT para o gestor; a prévia do MOT tem a trava no servidor; MODELOS_ATIVOS segue literalmente [\"RS\"]", () => {
   const lista = fs.readFileSync("src/components/propostas/PropostasListaClient.tsx", "utf8");
   const bloco = lista.slice(lista.indexOf("{gestor && ("), lista.indexOf("{gestor && (") + 700);
   assert.ok(bloco.includes('setAba("percentuais")') && bloco.includes("Percentuais do MOT"));
   assert.ok(lista.includes('aba === "percentuais" && gestor ? <PercentuaisMotAdmin />'));
   assert.equal((lista.match(/Percentuais do MOT/g) ?? []).length, 1);
   const nova = fs.readFileSync("src/components/propostas/PropostaNovaClient.tsx", "utf8");
-  assert.ok(nova.includes("const motLiberado = gestor && empresa?.teste === true;"));
-  // 2D: o TS entrou na MESMA trava do MOT (gestor + empresa de teste); fora dela a tela volta ao R&S.
-  assert.ok(nova.includes('const modeloAtual: ModeloProposta = (modelo === "MOT" || modelo === "TS") && !motLiberado ? "RS" : modelo;'));
-  assert.ok(nova.includes("const noTeste = (m === \"MOT\" || m === \"TS\") && gestor && !MODELOS_ATIVOS.includes(m);"));
-  assert.ok(nova.includes('"Em teste"') && nova.includes('"Em breve"'));
+  assert.ok(nova.includes('const liberado = (m: ModeloProposta) => MODELOS_ATIVOS.includes(m) || (gestor && (m === "MOT" || m === "TS"));'));
+  assert.ok(nova.includes('const modeloAtual: ModeloProposta = liberado(modelo) ? modelo : "RS";'));
+  assert.ok(nova.includes("const ativo = liberado(m);"));
+  assert.ok(nova.includes('"Em breve"') && !nova.includes('"Em teste"'));
+  // o modo de TESTE continua na tela: o botão de marcar a empresa e o aviso próprio
+  assert.ok(nova.includes("Marcar como empresa de teste") && nova.includes("TESTE-MOT-..."));
+  assert.match(fs.readFileSync("src/lib/propostaServico.ts", "utf8"), /export async function previaMot[\s\S]{0,500}modeloDisponivel\("MOT", \{ gestor: ctx\.gestor \}\)/);
   assert.ok(nova.includes("bloqueadoPorCalculo") && nova.includes("previaMot.erro !== null"));
   const pagina = fs.readFileSync("src/app/painel/comercial/propostas/nova/page.tsx", "utf8");
   assert.ok(pagina.includes("gestor={ctx.gestor}"));

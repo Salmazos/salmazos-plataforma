@@ -30,8 +30,12 @@ export function chaveHarnessTsLigada(): boolean {
   return chaveDoHarnessLigada(CHAVE_HARNESS_TS);
 }
 
-// Trava do MOT e do TS (enquanto o PDF não está aprovado): além da chave do harness (só fora de produção), valem só para o GESTOR e em empresa de TESTE.
-// Sem o 2º argumento o comportamento é o de sempre (R&S ativo; MOT e TS só pela chave do harness de cada um). Vendedor nunca cria MOT nem TS; proposta real é impossível.
+// Quem pode usar cada modalidade (criar, editar e pré-visualizar):
+// - R&S (MODELOS_ATIVOS): todos que escrevem em Propostas.
+// - MOT e TS: SÓ o GESTOR (diretoria/superuser), em empresa real ou de teste. Quem não é gestor é recusado mesmo chamando a API direto.
+// - Sem o 2º argumento, valem só o R&S e a chave do harness (que nunca liga nada em produção).
+// A modalidade de TESTE é PERMANENTE e independe daqui: quem decide se a proposta é de teste é a empresa (empresas_teste), não esta função. O campo `teste` do
+// contexto não muda a resposta.
 export interface ContextoModelo {
   gestor?: boolean;
   teste?: boolean;
@@ -41,7 +45,7 @@ export function modeloDisponivel(modelo: string, ctx?: ContextoModelo): modelo i
   if (modelo !== "MOT" && modelo !== "TS") return false;
   if (modelo === "MOT" && chaveHarnessMotLigada()) return true;
   if (modelo === "TS" && chaveHarnessTsLigada()) return true;
-  return ctx?.gestor === true && ctx?.teste === true;
+  return ctx?.gestor === true;
 }
 
 export const SITUACOES = ["rascunho", "enviada", "em_negociacao", "aceita", "recusada", "vencida", "cancelada"] as const;

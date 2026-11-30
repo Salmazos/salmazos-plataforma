@@ -531,10 +531,8 @@ await caso("snapshot grava QUEM liberou o ganho abaixo do mínimo: o gestor que 
 
 // ── 6) Acesso e unidade ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-await caso("TS segue a trava do MOT (MODELOS_ATIVOS = [RS]): empresa REAL → 400 'Modelo ainda não disponível.' até para o gestor; vendedor → 400 em empresa real e 404 em empresa de teste; nada é criado", async () => semChave(async () => {
+await caso("TS segue a trava do MOT (MODELOS_ATIVOS = [RS]): o vendedor é recusado (400 em empresa real, 404 em empresa de teste, 400 na prévia) sem criar nada nem gastar número; o gestor cria em empresa real e de teste", async () => semChave(async () => {
   const db = novoDb();
-  const gestorReal = await criar(db, "u-g", {}, EMP);
-  assert.equal(gestorReal.status, 400); assert.equal(gestorReal.body.error, MENSAGEM_MODELO_INDISPONIVEL);
   const vendedorReal = await criar(db, "u-v", {}, EMP);
   assert.equal(vendedorReal.status, 400); assert.equal(vendedorReal.body.error, MENSAGEM_MODELO_INDISPONIVEL);
   const vendedorTeste = await criar(db, "u-v", {}, EMP_TESTE);
@@ -545,8 +543,14 @@ await caso("TS segue a trava do MOT (MODELOS_ATIVOS = [RS]): empresa REAL → 40
   // Prévia: o vendedor não usa o TS.
   const p = await previa(db, "u-v", conteudoTs());
   assert.equal(p.status, 400); assert.equal(p.body.error, MENSAGEM_MODELO_INDISPONIVEL);
-  // O ÚNICO caminho é gestor + empresa de teste.
+  assert.equal(p.body.data, undefined);
+  // O gestor: em empresa de teste sem gastar o número real; em empresa real, com o número real.
   assert.equal((await criar(db, "u-g", {}, EMP_TESTE)).status, 201);
+  assert.equal(unico(db), SEMENTE);
+  const real = await criar(db, "u-g", {}, EMP);
+  assert.equal(real.status, 201, JSON.stringify(real.body));
+  assert.equal(real.body.data.teste, false);
+  assert.equal(unico(db), SEMENTE + 1);
   const fonte = fs.readFileSync("src/lib/propostas.ts", "utf8");
   assert.match(fonte, /export const MODELOS_ATIVOS: ModeloProposta\[\] = \["RS"\];/);
 }));
