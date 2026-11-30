@@ -2,7 +2,7 @@
 // Módulo sem imports de servidor: roda no client, no server e no harness. Não importa propostaModelos (que, na 2C, passa a despachar para cá), para não haver ciclo.
 import { z } from "zod";
 import { CHAVES_CLAUSULAS_TS, CLAUSULAS_PADRAO_TS, TEXTO_INTRODUTORIO_PADRAO_TS, textoDesenhavel } from "@/lib/propostaTexto";
-import { MAX_CLAUSULAS_ADICIONAIS, clausulaAdicional } from "@/lib/propostaClausulas";
+import { MAX_CLAUSULAS_ADICIONAIS, MAX_SUPERVISAO_TECNICA, clausulaAdicional, supervisaoTecnicaSchema, textoSimples } from "@/lib/propostaClausulas";
 import { emailParaAssinatura } from "@/lib/propostas";
 import { condicoesMotSchema } from "@/lib/propostaMot";
 import { formatarCentavosBRL, valorPorExtensoBRL } from "@/lib/propostaMotCalculo";
@@ -24,7 +24,7 @@ export const HORAS_MENSAIS_MAXIMO = 744; // 31 dias × 24 h
 const MAX_NOME = 120, MAX_DESCRICAO = 300, MAX_FUNCAO = 100, MAX_JUSTIFICATIVA = 500, MAX_CARGO = 100;
 // Textos livres que saem no PDF.
 export const MAX_ESCALA_TEXTO_TS = 80;
-export const MAX_SUPERVISAO_TS = 120;
+export const MAX_SUPERVISAO_TS = MAX_SUPERVISAO_TECNICA;
 export const MAX_EQUIPAMENTOS_TS = 300;
 export const MAX_OBSERVACAO_TS = 400;
 export const MAX_CLAUSULA_PADRAO_TS = 600;
@@ -75,16 +75,6 @@ const opcional = (rotulo: string, max: number) =>
   z.string().trim().max(max, `${rotulo.charAt(0).toUpperCase()}${rotulo.slice(1)} vai até ${max} caracteres.`)
     .refine((t) => t === "" || textoDesenhavel(t) !== "", `${rotulo.charAt(0).toUpperCase()}${rotulo.slice(1)} só tem caracteres que o PDF não consegue imprimir.`)
     .optional().nullable();
-
-// Texto simples que vai para o PDF: sem HTML, imprimível e sem caracteres de controle. `linhas` = aceita quebra de linha (lista ou observação em mais de uma linha).
-const textoSimples = (rotulo: string, max: number, linhas = false) => {
-  const Rotulo = rotulo.charAt(0).toUpperCase() + rotulo.slice(1);
-  return z.string().trim().max(max, `${Rotulo} vai até ${max} caracteres.`)
-    .refine((t) => !/[<>]/.test(t), `${Rotulo} não pode ter HTML (os sinais < e >).`)
-    .refine((t) => !/[\u0000-\u001F\u007F-\u009F\u2028\u2029]/.test(linhas ? t.replace(/\r?\n/g, " ") : t), `${Rotulo} deve ser um texto simples${linhas ? "" : " de uma linha só"}.`)
-    .refine((t) => t === "" || textoDesenhavel(t) !== "", `${Rotulo} só tem caracteres que o PDF não consegue imprimir.`)
-    .optional().nullable();
-};
 
 const msgTeto = `passa do limite de ${formatarCentavosBRL(VALOR_MAXIMO_CENTAVOS)}.`;
 const centavosPositivos = (rotulo: string) =>
@@ -205,7 +195,7 @@ export const conteudoTsSchema = z.object({
   // CNPJ e endereço do cliente não têm coluna própria (mesmo padrão do R&S).
   cliente_cnpj: textoSimples("o CNPJ do cliente", MAX_CNPJ_TS),
   cliente_endereco: textoSimples("o endereço do cliente", MAX_ENDERECO_TS),
-  supervisao_tecnica: textoSimples("a supervisão técnica", MAX_SUPERVISAO_TS),
+  supervisao_tecnica: supervisaoTecnicaSchema,
   // Cláusulas padrão editadas nesta proposta; ausente ou em branco = o texto padrão.
   clausulas_padrao: z.object(Object.fromEntries(CHAVES_CLAUSULAS_TS.map((k) => [k, textoSimples(`a cláusula de ${k}`, MAX_CLAUSULA_PADRAO_TS)])) as Record<(typeof CHAVES_CLAUSULAS_TS)[number], ReturnType<typeof textoSimples>>).partial().optional(),
   clausula_cobertura: z.boolean({ error: "Informe se a cláusula de cobertura entra na proposta." }).default(true),

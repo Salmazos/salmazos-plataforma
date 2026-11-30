@@ -70,8 +70,8 @@ export default function ModalSalvarModelo({ propostaId, modelo, onClose, onSalvo
   return (
     <Modal titulo="Salvar como modelo" onClose={onClose} bloqueado={salvando}>
       <Aviso tipo="info">
-        O modelo guarda o que está <strong>salvo</strong> na proposta: serviços ou funções, salários, adicionais, benefícios, validade, textos e cláusulas.
-        Não guarda cliente, CNPJ, endereço, supervisão técnica, cargo da assinatura, preço manual, ganho nem justificativas.
+        O modelo guarda o que está <strong>salvo</strong> na proposta: serviços ou funções, salários, adicionais, benefícios, validade, supervisão técnica, textos e cláusulas.
+        Não guarda cliente, CNPJ, endereço, cargo da assinatura, preço manual, ganho nem justificativas.
       </Aviso>
       <Aviso tipo="alerta">Os textos livres são copiados como estão: confira se a introdução, as cláusulas, o escopo e as observações não citam o cliente.</Aviso>
 

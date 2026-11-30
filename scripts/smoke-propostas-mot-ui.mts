@@ -91,7 +91,7 @@ await caso("formulário MOT novo: 1 função com os padrões, texto introdutóri
   assert.doesNotMatch(t, /CNPJ|Endereço/i);
   assert.match(t, /Preencha o salário de uma função para ver o valor mensal/);
   assert.equal(chamadas.length, 0, "sem salário não consulta o servidor");
-  assert.deepEqual(Object.keys(conteudoMotDoForm(camposMotPadrao())).sort(), ["cargo_supervisao", "clausulas_adicionais", "condicoes", "funcoes", "texto_introdutorio"]);
+  assert.deepEqual(Object.keys(conteudoMotDoForm(camposMotPadrao())).sort(), ["cargo_supervisao", "clausulas_adicionais", "condicoes", "funcoes", "supervisao_tecnica", "texto_introdutorio"]);
 });
 await caso("funções: adicionar até 20 (botão desabilita no limite) e remover até sobrar 1 (o botão de remover desabilita na última); remover mantém as outras", async () => {
   resposta = servidorPrevia;

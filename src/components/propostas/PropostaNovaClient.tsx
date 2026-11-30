@@ -133,13 +133,16 @@ export default function PropostaNovaClient({ meuNome, gestor = false }: { meuNom
   // Começar de um modelo: o conteúdo é COPIADO para o formulário. O que é do cliente e de quem assina fica como estava (o modelo nem guarda esses campos).
   function aplicarModelo(m: ModeloSalvoCompleto) {
     const base = { validade_dias: m.validade_dias, conteudo: m.conteudo as never };
+    // Supervisão Técnica: a do modelo, quando ele tiver; modelo sem ela não apaga o que já foi digitado.
+    const supervisaoDoModelo = typeof m.conteudo.supervisao_tecnica === "string" ? m.conteudo.supervisao_tecnica.trim() : "";
     if (m.modelo === "TS") {
       setCamposTs((atual) => ({
         ...camposTsDeProposta({ ...base, aos_cuidados: atual.aos_cuidados }),
-        cliente_cnpj: atual.cliente_cnpj, cliente_endereco: atual.cliente_endereco, supervisao_tecnica: atual.supervisao_tecnica, cargo_supervisao: atual.cargo_supervisao,
+        cliente_cnpj: atual.cliente_cnpj, cliente_endereco: atual.cliente_endereco, cargo_supervisao: atual.cargo_supervisao,
+        supervisao_tecnica: supervisaoDoModelo || atual.supervisao_tecnica,
       }));
     } else {
-      setCamposMot((atual) => ({ ...camposMotDeProposta({ ...base, aos_cuidados: atual.aos_cuidados }), cargo_supervisao: atual.cargo_supervisao }));
+      setCamposMot((atual) => ({ ...camposMotDeProposta({ ...base, aos_cuidados: atual.aos_cuidados }), cargo_supervisao: atual.cargo_supervisao, supervisao_tecnica: supervisaoDoModelo || atual.supervisao_tecnica }));
     }
     setErro("");
   }

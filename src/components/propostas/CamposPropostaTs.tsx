@@ -382,7 +382,7 @@ export default function CamposPropostaTs({ valor, onChange, gestor, contatos = [
         <div><label style={labelStyle}>CNPJ do cliente (opcional)</label><input style={inputStyle} value={valor.cliente_cnpj} maxLength={MAX_CNPJ_TS} onChange={set("cliente_cnpj")} disabled={desabilitado} data-campo="cliente_cnpj" /></div>
         <div><label style={labelStyle}>Endereço do cliente (opcional)</label><input style={inputStyle} value={valor.cliente_endereco} maxLength={MAX_ENDERECO_TS} onChange={set("cliente_endereco")} disabled={desabilitado} data-campo="cliente_endereco" /></div>
         <div>
-          <label style={labelStyle}>Supervisão técnica (opcional)</label>
+          <label style={labelStyle}>Supervisão Técnica (opcional)</label>
           <input style={inputStyle} value={valor.supervisao_tecnica} maxLength={MAX_SUPERVISAO_TS} onChange={set("supervisao_tecnica")} disabled={desabilitado} data-campo="supervisao_tecnica" />
           <div style={ajuda}>Vazio = a linha não sai no PDF.</div>
         </div>

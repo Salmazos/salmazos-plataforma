@@ -214,6 +214,7 @@ export default function PropostaDetalheMot({ d, hoje, gestor = false, podeEditar
               {par("Vencimento da fatura", `dia ${[...(d.conteudo?.condicoes?.vencimentos_dias ?? [15, 30])].sort((a, b) => a - b).join(" e dia ")}`)}
               {par("Antecedência", `${d.conteudo?.condicoes?.antecedencia_dias ?? 5} dias antes do pagamento`)}
               {par("Cargo na assinatura", d.conteudo?.cargo_supervisao || "Cargo do perfil do vendedor")}
+              {par("Supervisão Técnica", d.conteudo?.supervisao_tecnica)}
             </div>
           </div>
 

@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, type PDFFont } from "pdf-lib";
 import { BLACK, CW, DARK, LIGHT_GRAY, ML, PW, YELLOW } from "@/lib/pdfWriter";
 import { Escritor, carregarLogoCabecalho, carregarLogosClientes, desenharGradeClientes, formatarDataBr, quebrar, type OpcoesPdfProposta } from "@/lib/propostaPdf";
-import { desenharFaixaValor } from "@/lib/propostaPdfMot";
+import { PASSO_CAMPO, campo, desenharFaixaValor, linhasDoCampo } from "@/lib/propostaPdfMot";
 import { ASSINATURA_MOT } from "@/lib/propostaMot";
 import { itensAdicionais } from "@/lib/propostaModelos";
 import { formatarCentavosBRL, valorPorExtensoBRL } from "@/lib/propostaMotCalculo";
@@ -152,21 +152,6 @@ function camposDoServico(s: ServicoSnap): [string, string][] {
   return campos;
 }
 
-// "Rótulo: valor" como o e.campo do R&S, mas medindo o rótulo letra a letra: com kerning a medida fica menor que o desenho e o valor cola no rótulo
-// ("EQUIPAMENTOS/PRODUTOS:Serão").
-const rotuloComEspaco = (rotulo: string) => `${limpar(rotulo)}: `;
-const larguraDoRotulo = (e: Escritor, rotulo: string) => [...rotuloComEspaco(rotulo)].reduce((s, c) => s + e.bold.widthOfTextAtSize(c, TAM_TEXTO), 0);
-const linhasDoCampo = (e: Escritor, rotulo: string, valor: string) => quebrar(valor, e.regular, TAM_TEXTO, CW - larguraDoRotulo(e, rotulo));
-function campo(e: Escritor, rotulo: string, valor: string) {
-  linhasDoCampo(e, rotulo, valor).forEach((linha, i) => {
-    e.garantirEspaco(TAM_TEXTO + 4);
-    if (i === 0) e.page.drawText(rotuloComEspaco(rotulo), { x: ML, y: e.y, size: TAM_TEXTO, font: e.bold, color: DARK });
-    e.page.drawText(linha, { x: ML + larguraDoRotulo(e, rotulo), y: e.y, size: TAM_TEXTO, font: e.regular, color: DARK });
-    e.y -= PASSO_CAMPO;
-  });
-}
-
-const PASSO_CAMPO = TAM_TEXTO * 1.45;
 const alturaDosCampos = (e: Escritor, campos: [string, string][]) => campos.reduce((soma, [r, v]) => soma + linhasDoCampo(e, r, v).length * PASSO_CAMPO, 0);
 const ALTURA_FAIXA_VALOR = 56;
 // Menor área útil de uma página sem o cabeçalho grande (A4 menos a faixa compacta e o rodapé de 4 linhas).

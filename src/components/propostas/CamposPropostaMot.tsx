@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { MAX_CLAUSULAS_ADICIONAIS, MAX_CLAUSULA_ADICIONAL } from "@/lib/propostaClausulas";
+import { MAX_CLAUSULAS_ADICIONAIS, MAX_CLAUSULA_ADICIONAL, MAX_SUPERVISAO_TECNICA } from "@/lib/propostaClausulas";
 import { FUNCAO_MOT_PADRAO, MAX_FUNCOES_MOT, numeroClausulaAdicionalMot, MAX_TEXTO_INTRODUTORIO_MOT, TEXTO_INTRODUTORIO_PADRAO_MOT, type ConteudoMot, type PreviaMot } from "@/lib/propostaMot";
 import { caracteresOmitidos } from "@/lib/propostaTexto";
 import { VALIDADE_MAX_DIAS, VALIDADE_MIN_DIAS, VALIDADE_PADRAO_DIAS } from "@/lib/propostas";
@@ -26,6 +26,7 @@ export interface CamposMotForm {
   antecedencia_dias: string;
   texto_introdutorio: string;
   cargo_supervisao: string;
+  supervisao_tecnica: string; // opcional, digitada; sai no cabeçalho do PDF
   clausulas_adicionais: string[];
 }
 
@@ -40,6 +41,7 @@ export function camposMotPadrao(): CamposMotForm {
     antecedencia_dias: "5",
     texto_introdutorio: TEXTO_INTRODUTORIO_PADRAO_MOT,
     cargo_supervisao: "",
+    supervisao_tecnica: "",
     clausulas_adicionais: [],
   };
 }
@@ -57,6 +59,7 @@ export function camposMotDeProposta(p: { aos_cuidados: string | null; validade_d
     antecedencia_dias: String(c?.condicoes?.antecedencia_dias ?? 5),
     texto_introdutorio: c?.texto_introdutorio ?? TEXTO_INTRODUTORIO_PADRAO_MOT,
     cargo_supervisao: c?.cargo_supervisao ?? "",
+    supervisao_tecnica: c?.supervisao_tecnica ?? "",
     clausulas_adicionais: c?.clausulas_adicionais ?? [],
   };
 }
@@ -75,6 +78,7 @@ export function conteudoMotDoForm(f: CamposMotForm) {
   return {
     texto_introdutorio: f.texto_introdutorio.trim(),
     cargo_supervisao: f.cargo_supervisao.trim() || null,
+    supervisao_tecnica: f.supervisao_tecnica.trim() || null,
     funcoes: f.funcoes.map((x) => ({
       area: x.area.trim(), descricao: x.descricao.trim() || null, salario_centavos: centavosDoSalario(x.salario), jornada: x.jornada.trim(), horario: x.horario.trim(),
     })),
@@ -136,7 +140,7 @@ export default function CamposPropostaMot({ valor, onChange, contatos = [], cont
   const estado = usePreviaMot(salariosDaPrevia(valor.funcoes));
   useEffect(() => { onPrevia?.(estado); }, [estado, onPrevia]);
 
-  const set = (k: "aos_cuidados" | "validade_dias" | "vencimentos_dias" | "antecedencia_dias" | "texto_introdutorio" | "cargo_supervisao") => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...valor, [k]: e.target.value });
+  const set = (k: "aos_cuidados" | "validade_dias" | "vencimentos_dias" | "antecedencia_dias" | "texto_introdutorio" | "cargo_supervisao" | "supervisao_tecnica") => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...valor, [k]: e.target.value });
   const setFuncao = (i: number, parte: Partial<FuncaoForm>) => onChange({ ...valor, funcoes: valor.funcoes.map((f, k) => (k === i ? { ...f, ...parte } : f)) });
   const noLimite = valor.funcoes.length >= MAX_FUNCOES_MOT;
 
@@ -157,6 +161,11 @@ export default function CamposPropostaMot({ valor, onChange, contatos = [], cont
             </select>
           )}
           <input style={inputStyle} value={valor.aos_cuidados} onChange={set("aos_cuidados")} placeholder="Nome de quem vai receber a proposta" maxLength={200} disabled={desabilitado} />
+        </div>
+        <div>
+          <label style={labelStyle}>Supervisão Técnica (opcional)</label>
+          <input style={inputStyle} value={valor.supervisao_tecnica} maxLength={MAX_SUPERVISAO_TECNICA} onChange={set("supervisao_tecnica")} disabled={desabilitado} data-campo="supervisao_tecnica" />
+          <div style={{ fontSize: 12, color: "#6B7280", marginTop: 4 }}>Vazio = a linha não sai no PDF.</div>
         </div>
         <div>
           <label style={labelStyle}>Validade da proposta</label>

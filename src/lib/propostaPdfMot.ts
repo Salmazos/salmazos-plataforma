@@ -216,6 +216,22 @@ function linhasComposicao(texto: string, font: PDFFont): string[] {
   return linhas.flatMap((l) => quebrar(l, font, TAM_INFO, CW));
 }
 
+// Compartilhado com o PDF da Terceirização. "Rótulo: valor" como o e.campo do R&S, mas medindo o rótulo letra a letra: com kerning a medida fica menor que o desenho e o valor cola no rótulo
+// ("EQUIPAMENTOS/PRODUTOS:Serão").
+const TAM_CAMPO = 10.5;
+export const PASSO_CAMPO = TAM_CAMPO * 1.45;
+const rotuloComEspaco = (rotulo: string) => `${textoDesenhavel(rotulo)}: `;
+const larguraDoRotulo = (e: Escritor, rotulo: string) => [...rotuloComEspaco(rotulo)].reduce((s, c) => s + e.bold.widthOfTextAtSize(c, TAM_CAMPO), 0);
+export const linhasDoCampo = (e: Escritor, rotulo: string, valor: string) => quebrar(valor, e.regular, TAM_CAMPO, CW - larguraDoRotulo(e, rotulo));
+export function campo(e: Escritor, rotulo: string, valor: string) {
+  linhasDoCampo(e, rotulo, valor).forEach((linha, i) => {
+    e.garantirEspaco(TAM_CAMPO + 4);
+    if (i === 0) e.page.drawText(rotuloComEspaco(rotulo), { x: ML, y: e.y, size: TAM_CAMPO, font: e.bold, color: DARK });
+    e.page.drawText(linha, { x: ML + larguraDoRotulo(e, rotulo), y: e.y, size: TAM_CAMPO, font: e.regular, color: DARK });
+    e.y -= PASSO_CAMPO;
+  });
+}
+
 export async function gerarPdfPropostaMot(snap: SnapshotMot, opcoes: OpcoesPdfProposta = {}): Promise<Uint8Array> {
   if (snap.modelo !== "MOT") throw new Error("Modelo ainda não disponível.");
   const doc = await PDFDocument.create();
@@ -234,6 +250,7 @@ export async function gerarPdfPropostaMot(snap: SnapshotMot, opcoes: OpcoesPdfPr
   e.espaco(8);
   e.campo("Cliente", snap.cliente_nome);
   if (snap.aos_cuidados) e.campo("A/C", snap.aos_cuidados);
+  if (snap.supervisao_tecnica) campo(e, "Supervisão Técnica", snap.supervisao_tecnica);
   e.campo("Nº da proposta", numeroComRevisao(snap.numero, snap.revisao));
   e.campo("Data", formatarDataBr(snap.data_emissao));
   // Respiro maior antes do parágrafo "Vimos através desta…": os 10 pt de antes mais uma linha em branco (pedido do Ölver).

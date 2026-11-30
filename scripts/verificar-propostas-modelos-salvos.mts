@@ -104,13 +104,13 @@ const POSTO = {
   uniforme_epi_centavos: 10000, uniforme_epi_quem_paga: "salmazos", insumos_centavos: 5000, insumos_quem_paga: "cliente", operacao_centavos: 25000,
 };
 const CONTEUDO_TS = {
-  texto_introdutorio: "Introdução do modelo.", cargo_supervisao: "SIGILO cargo", cliente_cnpj: "SIGILO-CNPJ", cliente_endereco: "SIGILO endereço", supervisao_tecnica: "SIGILO supervisão",
+  texto_introdutorio: "Introdução do modelo.", cargo_supervisao: "SIGILO cargo", cliente_cnpj: "SIGILO-CNPJ", cliente_endereco: "SIGILO endereço", supervisao_tecnica: "ZZTEST Supervisão do modelo",
   clausulas_padrao: { faturamento: "Faturamento editado no modelo." }, clausula_cobertura: false, condicoes: { vencimentos_dias: [10], antecedencia_dias: 3 }, clausulas_adicionais: ["Cláusula extra."],
   ganho_bp: 1000, justificativa_ganho_minimo: "SIGILO justificativa de ganho",
   servicos: [{ modo: "postos", nome: "Limpeza", descricao: "Limpeza geral", equipamentos: "Enceradeira", observacao: "07h às 16h48", preco_manual_centavos: 9999999, justificativa_preco_manual: "SIGILO preço manual", postos: [POSTO] }],
 };
 const CONTEUDO_MOT = {
-  texto_introdutorio: "Introdução MOT.", cargo_supervisao: "SIGILO cargo", condicoes: { vencimentos_dias: [5, 20], antecedencia_dias: 4 }, clausulas_adicionais: ["Extra MOT."],
+  texto_introdutorio: "Introdução MOT.", cargo_supervisao: "SIGILO cargo", supervisao_tecnica: "ZZTEST Supervisão MOT", condicoes: { vencimentos_dias: [5, 20], antecedencia_dias: 4 }, clausulas_adicionais: ["Extra MOT."],
   funcoes: [{ area: "OPERACIONAL", descricao: "Auxiliar", salario_centavos: 200000, jornada: "Conforme CCT", horario: "Turno A" }],
 };
 
@@ -118,7 +118,7 @@ const PERMITIDOS = new Set([
   "texto_introdutorio", "clausulas_padrao", "faturamento", "encargos", "cobertura", "reajuste", "clausula_cobertura", "clausulas_adicionais", "condicoes", "vencimentos_dias", "antecedencia_dias", "validade_dias",
   "servicos", "modo", "nome", "descricao", "equipamentos", "observacao", "postos", "funcao", "escala", "escala_texto", "horas_semanais", "horas_mensais", "efetivos", "salario_centavos",
   "uniforme_epi_centavos", "uniforme_epi_quem_paga", "insumos_centavos", "insumos_quem_paga", "operacao_centavos", "adicionais", "beneficios", "tipo", "rotulo", "valor_centavos", "percentual_bp", "quem_paga", "valor_dia_centavos", "dias_no_mes",
-  "funcoes", "area", "jornada", "horario",
+  "funcoes", "area", "jornada", "horario", "supervisao_tecnica",
 ]);
 function chavesDe(v: unknown, saida = new Set<string>()): Set<string> {
   if (Array.isArray(v)) v.forEach((x) => chavesDe(x, saida));
@@ -130,7 +130,7 @@ function semProibidos(conteudo: unknown) {
   assert.doesNotMatch(texto, /SIGILO/);
   assert.doesNotMatch(texto, /9999999/);
   for (const k of chavesDe(conteudo)) assert.ok(PERMITIDOS.has(k), `campo fora da lista permitida: ${k}`);
-  assert.doesNotMatch(texto, /ganho|margem|preco_manual|justificativa|custo|cliente_|aos_cuidados|supervisao|cargo|vendedor|numero|total_/i);
+  assert.doesNotMatch(texto, /ganho|margem|preco_manual|justificativa|custo|cliente_|aos_cuidados|cargo|vendedor|numero|total_/i);
 }
 
 // ═══ Limpeza ═══
@@ -148,6 +148,7 @@ await caso("LIMPEZA TS: nenhum campo proibido passa, nem campo desconhecido enfi
   const { preco_manual_centavos: _p, justificativa_preco_manual: _j, ...servico } = CONTEUDO_TS.servicos[0];
   assert.deepEqual(c.servicos, [servico]);
   assert.equal("valor_centavos" in c.servicos[0].postos[0].beneficios[0], false);
+  assert.equal(c.supervisao_tecnica, "ZZTEST Supervisão do modelo");
   assert.deepEqual([c.texto_introdutorio, c.clausulas_padrao, c.clausula_cobertura, c.clausulas_adicionais, c.condicoes],
     [CONTEUDO_TS.texto_introdutorio, CONTEUDO_TS.clausulas_padrao, false, CONTEUDO_TS.clausulas_adicionais, CONTEUDO_TS.condicoes]);
   assert.deepEqual(limparConteudoModelo("TS", r.conteudo), r, "limpar de novo não muda nada");
@@ -272,7 +273,7 @@ await caso("USAR o modelo TS: o formulário da tela cria um rascunho igual ao mo
   assert.equal(m.validade_dias, 20);
   assert.equal(m.aviso, avisoDataBase("2026-01-01", HOJE));
   const form = camposTsDeProposta({ aos_cuidados: null, validade_dias: m.validade_dias, conteudo: m.conteudo });
-  assert.deepEqual([form.cliente_cnpj, form.cliente_endereco, form.supervisao_tecnica, form.cargo_supervisao, form.ganho, form.justificativa_ganho], ["", "", "", "", null, ""]);
+  assert.deepEqual([form.cliente_cnpj, form.cliente_endereco, form.supervisao_tecnica, form.cargo_supervisao, form.ganho, form.justificativa_ganho], ["", "", "ZZTEST Supervisão do modelo", "", null, ""]);
   assert.equal((form.itens[0] as any).preco_manual, 0);
   const conteudo = conteudoTsDoForm(form, { gestor: true });
   const antes = await chamar(db, "u-g", rotaPrevia.POST, { metodo: "POST", corpo: { conteudo } });
@@ -407,7 +408,7 @@ async function prepararTela() {
   return c;
 }
 
-await caso("TELA nova proposta: escolher o modelo carrega serviços, validade e textos, mantém o que é do cliente (contato e CNPJ da empresa escolhida) e mostra o aviso de data-base; tudo continua editável", async () => {
+await caso("TELA nova proposta: escolher o modelo carrega serviços, validade e textos, mantém o que é do cliente (contato e CNPJ da empresa escolhida), traz a supervisão do modelo e mostra o aviso de data-base; tudo continua editável", async () => {
   const { mTs } = await prepararTela();
   modeloNoBanco(dbTela, mTs).data_base = "2020-01-01";
   const r = await montar(React.createElement(PropostaNovaClient, { meuNome: "Olver", gestor: true }));
@@ -423,12 +424,26 @@ await caso("TELA nova proposta: escolher o modelo carrega serviços, validade e 
   assert.equal(campo(r, "funcao").props.value, "Auxiliar de Limpeza");
   assert.equal(campo(r, "efetivos").props.value, "2");
   assert.equal(campo(r, "cliente_cnpj").props.value, cnpj);
-  assert.equal(campo(r, "supervisao_tecnica").props.value, "ZZTEST supervisor deste cliente");
+  assert.equal(campo(r, "supervisao_tecnica").props.value, "ZZTEST Supervisão do modelo");
   assert.match(txt(porData(r, "data-aviso-modelo")[0]), /data-base anterior a .*confira salários e adicionais/);
   assert.equal(porData(r, "data-total-mensal").length, 1, "o valor vem da prévia do servidor");
   await digitar(campo(r, "efetivos"), "3");
   assert.equal(campo(r, "efetivos").props.value, "3");
   assert.equal(modeloNoBanco(dbTela, mTs).conteudo.servicos[0].postos[0].efetivos, 2, "editar a proposta não muda o modelo");
+  await act(async () => { r.unmount(); });
+});
+await caso("TELA nova proposta: modelo SEM supervisão não apaga a que já foi digitada (TS e MOT); o modelo aceita o campo vazio", async () => {
+  const { mTs, mMot } = await prepararTela();
+  delete modeloNoBanco(dbTela, mTs).conteudo.supervisao_tecnica;
+  modeloNoBanco(dbTela, mMot).conteudo.supervisao_tecnica = "";
+  const r = await montar(React.createElement(PropostaNovaClient, { meuNome: "Olver", gestor: true }));
+  await clicar(botao(r, "ZZTEST cliente teste"));
+  for (const [modalidade, id] of [["TS", mTs], ["MOT", mMot]] as const) {
+    await clicar(porData(r, "data-modelo", modalidade)[0]);
+    await digitar(campo(r, "supervisao_tecnica"), "ZZTEST digitada");
+    await digitar(campo(r, "modelo_salvo"), id);
+    assert.equal(campo(r, "supervisao_tecnica").props.value, "ZZTEST digitada", modalidade);
+  }
   await act(async () => { r.unmount(); });
 });
 await caso("TELA salvar como modelo: cria um novo e atualiza um existente; só manda o id da proposta e os dados do modelo (nunca conteúdo)", async () => {

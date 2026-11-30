@@ -230,7 +230,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
               {par("Cargo na assinatura", d.conteudo?.cargo_supervisao || "Cargo do perfil do vendedor")}
               {par("CNPJ do cliente", d.conteudo?.cliente_cnpj)}
               {par("Endereço do cliente", d.conteudo?.cliente_endereco)}
-              {par("Supervisão técnica", d.conteudo?.supervisao_tecnica)}
+              {par("Supervisão Técnica", d.conteudo?.supervisao_tecnica)}
               {par("Cláusula de cobertura", d.conteudo?.clausula_cobertura === false ? "Não" : "Sim")}
             </div>
           </div>

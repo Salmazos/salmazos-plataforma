@@ -3,7 +3,7 @@
 // Não importa propostaModelos (que despacha para cá), para não haver ciclo.
 import { z } from "zod";
 import { textoDesenhavel } from "@/lib/propostaTexto";
-import { MAX_CLAUSULAS_ADICIONAIS, clausulaAdicional } from "@/lib/propostaClausulas";
+import { MAX_CLAUSULAS_ADICIONAIS, clausulaAdicional, supervisaoTecnicaSchema } from "@/lib/propostaClausulas";
 import { emailParaAssinatura } from "@/lib/propostas";
 import {
   BP_MAXIMO, CHAVES_PARAMETROS_MOT, SALARIO_MAXIMO_CENTAVOS, calcularPlanilhaMot, formatarCentavosBRL, parametrosMotValidos, valorPorExtensoBRL,
@@ -111,8 +111,10 @@ const textoIntroducao = z
 const MSG_CLAUSULAS_TIPO = "As cláusulas adicionais devem ser uma lista de textos.";
 export const conteudoMotSchema = z.object({
   texto_introdutorio: textoIntroducao,
-  // "Supervisão Técnica: NOME – cargo": o nome é o do vendedor; o cargo sai do perfil dele, a não ser que seja informado aqui.
+  // Cargo na ASSINATURA: sai do perfil do vendedor, a não ser que seja informado aqui.
   cargo_supervisao: opcional("o cargo", MAX_CARGO),
+  // Linha "Supervisão Técnica" do cabeçalho: SÓ o que for digitado; nunca preenchida com o vendedor.
+  supervisao_tecnica: supervisaoTecnicaSchema,
   funcoes: z.array(funcaoMotSchema, { error: "Informe pelo menos uma função." }).min(1, "Informe pelo menos uma função.").max(MAX_FUNCOES_MOT, `Use no máximo ${MAX_FUNCOES_MOT} funções.`)
     // A planilha única é calculada sobre a SOMA dos salários: a soma também respeita o teto da calculadora.
     .refine((l) => l.reduce((s, f) => s + f.salario_centavos, 0) <= SALARIO_MAXIMO_CENTAVOS, `A soma dos salários passa do limite de ${formatarCentavosBRL(SALARIO_MAXIMO_CENTAVOS)}.`),
@@ -175,6 +177,8 @@ export const snapshotMotSchema = z.object({
   cliente_nome: z.string(),
   aos_cuidados: z.string().nullable(),
   texto_introdutorio: z.string(),
+  // Ausente quando não foi digitada (e em toda revisão anterior ao campo): sem a linha no PDF.
+  supervisao_tecnica: z.string().nullable().optional(),
   funcoes: z.array(z.object({
     area: z.string(),
     descricao: z.string().nullable(),
@@ -268,6 +272,7 @@ export function montarSnapshotMot(e: EntradaSnapshotMot): SnapshotMot {
     aos_cuidados: e.aosCuidados?.trim() || null,
     // Texto vazio (ou só com o que o PDF não imprime) usa o padrão: o snapshot sempre guarda o texto que sai no PDF.
     texto_introdutorio: introducao && textoDesenhavel(introducao) !== "" ? introducao : TEXTO_INTRODUTORIO_PADRAO_MOT,
+    ...(conteudo.supervisao_tecnica?.trim() ? { supervisao_tecnica: conteudo.supervisao_tecnica.trim() } : {}),
     funcoes,
     ...(pu ? {
       layout_planilha: "unica" as const,

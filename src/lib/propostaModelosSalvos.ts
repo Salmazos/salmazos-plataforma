@@ -34,10 +34,10 @@ export function podeUsarModeloSalvo(ctx: { gestor: boolean; podeEscrever: boolea
 
 // ── Limpeza: LISTA PERMITIDA ────────────────────────────────────────────────────────────────────────────────────────────────────
 // Só o que está escrito aqui entra no modelo. Campo novo de proposta fica de FORA até alguém decidir incluí-lo.
-// De fora de propósito: cliente, A/C, CNPJ, endereço, supervisão técnica, cargo de quem assina (é do vendedor), preço manual e justificativa,
+// A Supervisão Técnica ENTRA (pedido do Ölver). De fora de propósito: cliente, A/C, CNPJ, endereço, cargo de quem assina (é do vendedor), preço manual e justificativa,
 // ganho, justificativa de ganho mínimo e qualquer valor calculado.
-const CAMPOS_RAIZ_TS = ["texto_introdutorio", "clausula_cobertura", "clausulas_adicionais"] as const;
-const CAMPOS_RAIZ_MOT = ["texto_introdutorio", "clausulas_adicionais"] as const;
+const CAMPOS_RAIZ_TS = ["texto_introdutorio", "supervisao_tecnica", "clausula_cobertura", "clausulas_adicionais"] as const;
+const CAMPOS_RAIZ_MOT = ["texto_introdutorio", "supervisao_tecnica", "clausulas_adicionais"] as const;
 const CAMPOS_CONDICOES = ["vencimentos_dias", "antecedencia_dias"] as const;
 const CAMPOS_SERVICO_TS = ["modo", "nome", "descricao", "equipamentos", "observacao"] as const;
 const CAMPOS_POSTO_TS = [

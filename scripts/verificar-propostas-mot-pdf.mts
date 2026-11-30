@@ -291,14 +291,14 @@ await caso("PDF MOT: layout novo SEMPRE (v2) mesmo com template_versao 1 — cab
   const semLogo = todos(await paginasPdf(await gerar(snap, { pastaCabecalho: SEM_PASTA })));
   assert.ok(semLogo.includes("SALMAZOS RH & SERVIÇOS"));
 });
-await caso("PDF MOT: dados e textos — título, subtítulo, Cliente/A-C/Nº da proposta com Rev./Data dd/mm/aaaa (sem a linha Supervisão Técnica), introdução, ORÇAMENTO e a tabela com as 4 colunas; sem CNPJ nem endereço do cliente", async () => {
+await caso("PDF MOT: dados e textos — título, subtítulo, Cliente/A-C/Nº da proposta com Rev./Data dd/mm/aaaa (sem o campo, sem a linha Supervisão Técnica), introdução, ORÇAMENTO e a tabela com as 4 colunas; sem CNPJ nem endereço do cliente", async () => {
   const snap = snapMot([F(100000, { descricao: "ZZTEST Auxiliar", jornada: "Conforme Convenção Coletiva", horario: "Turnos A / B /C" })], {}, PARAMS, { revisao: 2 });
   const t = todos(await paginasPdf(await gerar(snap)));
   const txt = norm(t.join(" "));
   for (const x of [TITULO_MOT, "PROPOSTA MÃO DE OBRA TEMPORÁRIA", "ORÇAMENTO", "ÁREA", "DESCRIÇÃO / Salário", "JORNADA", "HORÁRIO", "OPERACIONAL", "ZZTEST Auxiliar", "Salário R$ 1.000,00", "Conforme Convenção Coletiva", "Turnos A / B /C"]) assert.ok(t.includes(x), x);
   assert.ok(txt.includes(SUBTITULO_MOT));
   assert.ok(t.includes("Cliente: ") && t.includes("ZZTEST Cliente S/A") && t.includes("A/C: ") && t.includes("ZZTEST Ana"));
-  // A linha "Supervisão Técnica" saiu do cabeçalho: nem o rótulo nem o nome/cargo do vendedor aparecem acima da assinatura; o nome do vendedor só vem no bloco de assinatura.
+  // Sem o campo digitado, não há linha "Supervisão Técnica" (a automática saiu em 24/11 e não volta): nem o rótulo nem o nome/cargo do vendedor aparecem acima da assinatura; o nome do vendedor só vem no bloco de assinatura.
   assert.ok(!txt.includes("Supervisão Técnica") && !txt.includes("Supervisao Tecnica"), "sem a linha Supervisão Técnica");
   assert.ok(!t.includes("ZZTEST Vendedor – Especialista em pessoas") && !txt.includes("Especialista em pessoas"), "cargo do vendedor não sai mais no PDF");
   // ordem do cabeçalho: Cliente, A/C, Nº da proposta, Data — e as linhas seguem coladas (mesmo passo vertical, sem buraco onde ficava a Supervisão Técnica)
