@@ -167,6 +167,27 @@ await caso("NÃO DIRETORIA: proposta MOT/TS que já fosse dele (ex.: quem deixou
   }
 });
 
+await caso("NÃO DIRETORIA dono de rascunho MOT/TS não marca como enviada (400): nada é gravado (situação, valor, revisão, histórico) e nada vai ao Funil, mesmo com perfil comercial; o R&S dele envia como sempre", async () => {
+  const db = novoDb();
+  for (const m of ["MOT", "TS"] as const) {
+    const id = (await criar(db, "u-dc", m, EMP)).body.data.id;
+    proposta(db, id).vendedor_id = SUP;
+    const antes = structuredClone(db.tabelas);
+    const consultas = db.consultas.length;
+    const r = await enviar(db, "u-sup", id, { valor_estimado: 5000 });
+    assert.equal(r.status, 400, `${m} ${JSON.stringify(r.body)}`);
+    assert.equal(r.body.error, MENSAGEM_MODELO_INDISPONIVEL);
+    assert.deepEqual(db.consultas.slice(consultas).filter((q: any) => q.op !== "select"), [], "nenhuma escrita");
+    assert.deepEqual(db.tabelas, antes);
+    assert.equal(proposta(db, id).situacao, "rascunho");
+    assert.deepEqual([db.tabelas.oportunidades.length, db.tabelas.lembretes.length, db.tabelas.proposta_revisoes.length], [0, 0, 0]);
+  }
+  const rs = (await criar(db, "u-sup", "RS", EMP)).body.data.id;
+  const env = await enviar(db, "u-sup", rs, { valor_estimado: 3000 });
+  assert.equal(env.status, 200, JSON.stringify(env.body));
+  assert.deepEqual([proposta(db, rs).situacao, proposta(db, rs).valor_estimado, db.tabelas.oportunidades.length, db.tabelas.lembretes.length], ["enviada", 3000, 1, 1]);
+});
+
 // ═══ Empresa REAL ═══
 for (const m of ["MOT", "TS"] as const) {
   for (const [usuario, comFunil, sigla] of [["u-dc", true, "DC"], ["u-g", false, "GT"]] as const) {

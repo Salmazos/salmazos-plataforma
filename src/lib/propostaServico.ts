@@ -715,6 +715,8 @@ export async function mudarSituacao(svc: Svc, ctx: ContextoPropostas, p: Propost
     return falha(400, para === "vencida" ? "A situação Vencida é automática: a proposta vence sozinha ao passar da validade." : "Situação inválida.");
   }
   if (!podeTransicionar(de, para)) return falha(409, `Não é possível passar de ${ROTULO_SITUACAO[de]} para ${ROTULO_SITUACAO[para]}.`);
+  // Entregar ao cliente segue a mesma trava de criar e editar (além da de dono, conferida pela rota): antes de qualquer gravação ou efeito no Funil.
+  if (para === "enviada" && !modeloDisponivel(p.modelo, { gestor: ctx.gestor, teste: p.teste === true })) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
 
   // TS: trava de emergência (PDF_TS_DISPONIVEL): bloqueia sem gravar nada (nem situação, nem Funil, nem revisão).
   if (para === "enviada" && p.modelo === "TS" && !PDF_TS_DISPONIVEL) return falha(409, MSG_PDF_TS_INDISPONIVEL);

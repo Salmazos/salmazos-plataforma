@@ -30,7 +30,7 @@ export function chaveHarnessTsLigada(): boolean {
   return chaveDoHarnessLigada(CHAVE_HARNESS_TS);
 }
 
-// Quem pode usar cada modalidade (criar, editar e pré-visualizar):
+// Quem pode usar cada modalidade (criar, editar, pré-visualizar e marcar como enviada):
 // - R&S (MODELOS_ATIVOS): todos que escrevem em Propostas.
 // - MOT e TS: SÓ o GESTOR (diretoria/superuser), em empresa real ou de teste. Quem não é gestor é recusado mesmo chamando a API direto.
 // - Sem o 2º argumento, valem só o R&S e a chave do harness (que nunca liga nada em produção).
