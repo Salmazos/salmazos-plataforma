@@ -160,7 +160,7 @@ export default function PropostaDetalheClient({ id, gestor = false }: { id: stri
   // MOT: tela própria (funções, planilha, envio sem digitar valor). O caminho do R&S abaixo não muda.
   if (d.modelo === "MOT") {
     return (
-      <PropostaDetalheMot d={{ ...d, conteudo: d.conteudo as never }} hoje={hoje} podeEditar={podeEditar} somenteLeitura={somenteLeitura} temFunil={temFunil}
+      <PropostaDetalheMot d={{ ...d, conteudo: d.conteudo as never }} hoje={hoje} gestor={gestor} podeEditar={podeEditar} somenteLeitura={somenteLeitura} temFunil={temFunil}
         oportunidadeAbertaPropria={oportunidadeAbertaPropria} planilha={planilhaMot} aviso={aviso} onAviso={setAviso} onRecarregar={carregar} />
     );
   }

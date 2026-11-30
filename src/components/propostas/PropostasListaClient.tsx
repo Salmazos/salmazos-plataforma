@@ -7,6 +7,7 @@ import { MODELOS, ROTULO_MODELO, ROTULO_SITUACAO, SITUACOES, type SituacaoPropos
 import PropostaPainelGestao from "@/components/propostas/PropostaPainelGestao";
 import PercentuaisMotAdmin from "@/components/propostas/PercentuaisMotAdmin";
 import PercentuaisTsAdmin from "@/components/propostas/PercentuaisTsAdmin";
+import ModelosSalvosAdmin from "@/components/propostas/ModelosSalvosAdmin";
 import { Aviso, btnPrimario, cardStyle, fmtMoeda, inputStyle, lerResposta, SeloTeste, SituacaoBadge, ValidadeTexto, type PropostaResumo } from "@/components/propostas/propostasUi";
 
 interface Props {
@@ -17,8 +18,8 @@ interface Props {
   abaInicial?: string;
 }
 
-type Aba = "lista" | "painel" | "percentuais" | "percentuais-ts";
-const ABAS_VALIDAS: Aba[] = ["lista", "painel", "percentuais", "percentuais-ts"];
+type Aba = "lista" | "painel" | "percentuais" | "percentuais-ts" | "modelos";
+const ABAS_VALIDAS: Aba[] = ["lista", "painel", "percentuais", "percentuais-ts", "modelos"];
 
 export default function PropostasListaClient({ podeCriar, gestor, vendedores, abaInicial }: Props) {
   const router = useRouter();
@@ -82,10 +83,11 @@ export default function PropostasListaClient({ podeCriar, gestor, vendedores, ab
           <button style={chip(aba === "painel")} onClick={() => setAba("painel")}>Painel de gestão</button>
           <button style={chip(aba === "percentuais")} onClick={() => setAba("percentuais")}>Percentuais do MOT</button>
           <button style={chip(aba === "percentuais-ts")} onClick={() => setAba("percentuais-ts")}>Percentuais da Terceirização</button>
+          <button style={chip(aba === "modelos")} onClick={() => setAba("modelos")}>Modelos salvos</button>
         </div>
       )}
 
-      {aba === "percentuais-ts" && gestor ? <PercentuaisTsAdmin /> : aba === "percentuais" && gestor ? <PercentuaisMotAdmin /> : aba === "painel" && gestor ? <PropostaPainelGestao /> : (
+      {aba === "modelos" && gestor ? <ModelosSalvosAdmin /> : aba === "percentuais-ts" && gestor ? <PercentuaisTsAdmin /> : aba === "percentuais" && gestor ? <PercentuaisMotAdmin /> : aba === "painel" && gestor ? <PropostaPainelGestao /> : (
         <>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
             <button style={chip(situacao === "")} onClick={() => setSituacao("")}>Todas ({propostas.length})</button>

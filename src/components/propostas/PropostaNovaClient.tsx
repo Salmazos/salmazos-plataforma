@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { rotuloEtapa } from "@/lib/comercialRotulos";
 import { MODELOS, MODELOS_ATIVOS, ROTULO_MODELO, type ModeloProposta } from "@/lib/propostas";
 import CamposProposta, { camposPadrao, conteudoDoForm, validadeDoForm, type CamposForm } from "@/components/propostas/CamposProposta";
-import CamposPropostaMot, { camposMotPadrao, conteudoMotDoForm, validadeMotDoForm, type CamposMotForm, type EstadoPrevia } from "@/components/propostas/CamposPropostaMot";
-import CamposPropostaTs, { bloqueioTs, camposTsPadrao, conteudoTsDoForm, validadeTsDoForm, type CamposTsForm, type EstadoPreviaTs } from "@/components/propostas/CamposPropostaTs";
+import CamposPropostaMot, { camposMotDeProposta, camposMotPadrao, conteudoMotDoForm, validadeMotDoForm, type CamposMotForm, type EstadoPrevia } from "@/components/propostas/CamposPropostaMot";
+import CamposPropostaTs, { bloqueioTs, camposTsDeProposta, camposTsPadrao, conteudoTsDoForm, validadeTsDoForm, type CamposTsForm, type EstadoPreviaTs } from "@/components/propostas/CamposPropostaTs";
+import SeletorModeloSalvo from "@/components/propostas/SeletorModeloSalvo";
+import type { ModeloSalvoCompleto } from "@/lib/propostaModelosSalvos";
 import { aplicarPrefill, lerDadosPrefill, type DadosPrefill } from "@/lib/propostaPrefill";
 import { Aviso, btnPrimario, btnSecundario, cardStyle, inputStyle, labelStyle, lerResposta, guardarAvisoProposta } from "@/components/propostas/propostasUi";
 
@@ -126,6 +128,20 @@ export default function PropostaNovaClient({ meuNome, gestor = false }: { meuNom
       criandoRef.current = false;
       setCriandoDeCliente(null);
     }
+  }
+
+  // Começar de um modelo: o conteúdo é COPIADO para o formulário. O que é do cliente e de quem assina fica como estava (o modelo nem guarda esses campos).
+  function aplicarModelo(m: ModeloSalvoCompleto) {
+    const base = { validade_dias: m.validade_dias, conteudo: m.conteudo as never };
+    if (m.modelo === "TS") {
+      setCamposTs((atual) => ({
+        ...camposTsDeProposta({ ...base, aos_cuidados: atual.aos_cuidados }),
+        cliente_cnpj: atual.cliente_cnpj, cliente_endereco: atual.cliente_endereco, supervisao_tecnica: atual.supervisao_tecnica, cargo_supervisao: atual.cargo_supervisao,
+      }));
+    } else {
+      setCamposMot((atual) => ({ ...camposMotDeProposta({ ...base, aos_cuidados: atual.aos_cuidados }), cargo_supervisao: atual.cargo_supervisao }));
+    }
+    setErro("");
   }
 
   // Gestor: liga/desliga "empresa de teste" (a API só aceita diretoria/superuser). Propostas antigas não mudam.
@@ -333,11 +349,13 @@ export default function PropostaNovaClient({ meuNome, gestor = false }: { meuNom
           {modeloAtual === "TS" ? (
             <>
               <Aviso tipo="alerta">Modelo em teste: esta proposta sai como TESTE-TS-..., fora das listas dos vendedores e sem efeito no Funil.</Aviso>
+              <SeletorModeloSalvo key={`TS-${empresa.id}`} modelo="TS" onAplicar={aplicarModelo} />
               <CamposPropostaTs valor={camposTs} onChange={setCamposTs} gestor={gestor} contatos={empresa.contatos} contatoId={contatoId} onContato={setContatoId} onPrevia={setPreviaTs} />
             </>
           ) : modeloAtual === "MOT" ? (
             <>
               <Aviso tipo="alerta">Modelo em teste: esta proposta sai como TESTE-MOT-..., fora das listas dos vendedores e sem efeito no Funil.</Aviso>
+              <SeletorModeloSalvo key={`MOT-${empresa.id}`} modelo="MOT" onAplicar={aplicarModelo} />
               <CamposPropostaMot valor={camposMot} onChange={setCamposMot} contatos={empresa.contatos} contatoId={contatoId} onContato={setContatoId} onPrevia={setPreviaMot} />
             </>
           ) : (

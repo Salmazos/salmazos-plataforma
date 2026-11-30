@@ -7,6 +7,7 @@ import { MSG_PDF_TS_INDISPONIVEL, PDF_TS_DISPONIVEL, type ConteudoTs } from "@/l
 import type { PlanilhaTsDetalhe } from "@/lib/propostaServico";
 import CamposPropostaTs, { bloqueioTs, camposTsDeProposta, conteudoTsDoForm, validadeTsDoForm, type CamposTsForm, type EstadoPreviaTs } from "@/components/propostas/CamposPropostaTs";
 import { PlanilhaTsView } from "@/components/propostas/PlanilhaTsView";
+import ModalSalvarModelo from "@/components/propostas/ModalSalvarModelo";
 import ModalMarcarEnviadaTs from "@/components/propostas/ModalMarcarEnviadaTs";
 import ModalSituacaoProposta, { type AcaoSituacao } from "@/components/propostas/ModalSituacaoProposta";
 import { Aviso, btnPerigo, btnPrimario, btnSecundario, cardStyle, fmtDataHora, fmtMoeda, lerResposta, SeloTeste, SituacaoBadge, ValidadeTexto } from "@/components/propostas/propostasUi";
@@ -53,6 +54,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
   const salvandoAgora = useRef(false);
   const [acao, setAcao] = useState<AcaoSituacao | null>(null);
   const [modalEnviada, setModalEnviada] = useState(false);
+  const [salvandoModelo, setSalvandoModelo] = useState(false);
 
   const aberta = d.situacao === "enviada" || d.situacao === "em_negociacao";
   const escreve = !somenteLeitura;
@@ -154,6 +156,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           {temPdf && <a href={urlPdf} target="_blank" rel="noopener noreferrer" data-pdf-ts style={{ ...btnSecundario, textDecoration: "none", display: "inline-block" }}>{d.situacao === "rascunho" ? "Gerar PDF do rascunho" : `Gerar PDF (Rev. ${d.revisao_atual})`}</a>}
           {escreve && podeEditar && !editando && <button style={btnSecundario} onClick={abrirEdicao}>Editar</button>}
+          {gestor && !editando && <button data-salvar-modelo style={btnSecundario} onClick={() => setSalvandoModelo(true)}>Salvar como modelo</button>}
           {escreve && d.situacao === "rascunho" && (
             <button data-marcar-enviada style={{ ...btnPrimario, opacity: PDF_TS_DISPONIVEL ? 1 : 0.5, cursor: PDF_TS_DISPONIVEL ? "pointer" : "not-allowed" }} disabled={!PDF_TS_DISPONIVEL}
               title={PDF_TS_DISPONIVEL ? undefined : MSG_PDF_TS_INDISPONIVEL} onClick={() => setModalEnviada(true)}>Marcar como enviada</button>
@@ -273,6 +276,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
           onClose={() => setModalEnviada(false)} onConfirmar={() => mudarSituacao({ para: "enviada" })}
         />
       )}
+      {salvandoModelo && <ModalSalvarModelo propostaId={d.id} modelo="TS" onClose={() => setSalvandoModelo(false)} onSalvo={(m) => { setSalvandoModelo(false); onAviso(m); }} />}
       {acao && <ModalSituacaoProposta acao={acao} temFunil={temFunil && !teste} exigeMotivo={oportunidadeAbertaPropria} onClose={() => setAcao(null)} onConfirmar={(dados) => mudarSituacao({ para: acao, ...dados })} />}
     </div>
   );

@@ -2026,6 +2026,33 @@ export const propostaUpdateSchema = z.object({
   conteudo: z.unknown().optional(),
 });
 
+// Modelos salvos de MOT e TS. O conteúdo nunca vem do corpo: o servidor o copia (limpo) da proposta indicada.
+const nomeModeloSalvo = z.string({ error: "Informe o nome do modelo." }).trim().min(1, "Informe o nome do modelo.").max(80, "O nome do modelo vai até 80 caracteres.");
+const convencaoModeloSalvo = z.string().trim().max(80, "A convenção vai até 80 caracteres.").nullable().optional();
+const dataBaseModeloSalvo = z
+  .string()
+  .refine((s) => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T12:00:00Z`)) && new Date(`${s}T12:00:00Z`).toISOString().startsWith(s), "Informe a data-base no formato AAAA-MM-DD.")
+  .nullable()
+  .optional();
+
+export const propostaModeloSalvoCreateSchema = z.object({
+  proposta_id: z.string({ error: "Informe a proposta de origem." }).uuid("Informe a proposta de origem."),
+  nome: nomeModeloSalvo,
+  convencao: convencaoModeloSalvo,
+  data_base: dataBaseModeloSalvo,
+});
+
+export const propostaModeloSalvoUpdateSchema = z
+  .object({
+    nome: nomeModeloSalvo.optional(),
+    convencao: convencaoModeloSalvo,
+    data_base: dataBaseModeloSalvo,
+    // Substitui o conteúdo pelo de outra proposta da mesma modalidade.
+    proposta_id: z.string().uuid("Informe a proposta de origem.").optional(),
+    arquivar: z.literal(true).optional(),
+  })
+  .refine((d) => Object.values(d).some((v) => v !== undefined), "Nada para alterar.");
+
 export const propostaSituacaoSchema = z.object({
   para: z.enum(["rascunho", "enviada", "em_negociacao", "aceita", "recusada", "vencida", "cancelada"]),
   // Obrigatório ao marcar como enviada (é o valor que vai para a oportunidade do Funil).

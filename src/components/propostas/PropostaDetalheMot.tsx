@@ -8,6 +8,7 @@ import type { PlanilhaMotDetalhe } from "@/lib/propostaServico";
 import { camposMotDeProposta, conteudoMotDoForm, validadeMotDoForm, type CamposMotForm } from "@/components/propostas/CamposPropostaMot";
 import CamposPropostaMot from "@/components/propostas/CamposPropostaMot";
 import { ResumoFuncoesMot } from "@/components/propostas/PlanilhaMotView";
+import ModalSalvarModelo from "@/components/propostas/ModalSalvarModelo";
 import ModalMarcarEnviadaMot from "@/components/propostas/ModalMarcarEnviadaMot";
 import ModalSituacaoProposta, { type AcaoSituacao } from "@/components/propostas/ModalSituacaoProposta";
 import { Aviso, btnPerigo, btnPrimario, btnSecundario, cardStyle, fmtDataHora, fmtMoeda, lerResposta, SeloTeste, SituacaoBadge, ValidadeTexto } from "@/components/propostas/propostasUi";
@@ -32,6 +33,7 @@ const ROTULO_HISTORICO = (h: Historico) =>
 interface Props {
   d: DetalheMot;
   hoje: string;
+  gestor?: boolean; // só a diretoria salva como modelo
   podeEditar: boolean;
   somenteLeitura: boolean;
   temFunil: boolean;
@@ -42,7 +44,7 @@ interface Props {
   onRecarregar: () => Promise<void>;
 }
 
-export default function PropostaDetalheMot({ d, hoje, podeEditar, somenteLeitura, temFunil, oportunidadeAbertaPropria, planilha, aviso, onAviso, onRecarregar }: Props) {
+export default function PropostaDetalheMot({ d, hoje, gestor = false, podeEditar, somenteLeitura, temFunil, oportunidadeAbertaPropria, planilha, aviso, onAviso, onRecarregar }: Props) {
   const [editando, setEditando] = useState(false);
   const [form, setForm] = useState<CamposMotForm | null>(null);
   const [contatos, setContatos] = useState<Contato[]>([]);
@@ -51,6 +53,7 @@ export default function PropostaDetalheMot({ d, hoje, podeEditar, somenteLeitura
   const [erroEdicao, setErroEdicao] = useState("");
   const salvandoAgora = useRef(false);
   const [modalEnviada, setModalEnviada] = useState(false);
+  const [salvandoModelo, setSalvandoModelo] = useState(false);
   const [acao, setAcao] = useState<AcaoSituacao | null>(null);
 
   const aberta = d.situacao === "enviada" || d.situacao === "em_negociacao";
@@ -150,6 +153,7 @@ export default function PropostaDetalheMot({ d, hoje, podeEditar, somenteLeitura
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {temPdf && <a href={urlPdf} target="_blank" rel="noopener noreferrer" data-pdf-mot style={{ ...btnSecundario, textDecoration: "none", display: "inline-block" }}>{d.situacao === "rascunho" ? "Gerar PDF do rascunho" : `Gerar PDF (Rev. ${d.revisao_atual})`}</a>}
           {escreve && podeEditar && !editando && <button style={btnSecundario} onClick={abrirEdicao}>Editar</button>}
+          {gestor && !editando && <button data-salvar-modelo style={btnSecundario} onClick={() => setSalvandoModelo(true)}>Salvar como modelo</button>}
           {escreve && d.situacao === "rascunho" && <button style={btnPrimario} onClick={() => setModalEnviada(true)}>Marcar como enviada</button>}
           {escreve && aberta && <button style={btnPrimario} onClick={() => setAcao("aceita")}>Aceita</button>}
           {escreve && aberta && <button style={btnPerigo} onClick={() => setAcao("recusada")}>Recusada</button>}
@@ -255,6 +259,7 @@ export default function PropostaDetalheMot({ d, hoje, podeEditar, somenteLeitura
           onClose={() => setModalEnviada(false)} onConfirmar={() => mudarSituacao({ para: "enviada" })}
         />
       )}
+      {salvandoModelo && <ModalSalvarModelo propostaId={d.id} modelo="MOT" onClose={() => setSalvandoModelo(false)} onSalvo={(m) => { setSalvandoModelo(false); onAviso(m); }} />}
       {acao && <ModalSituacaoProposta acao={acao} temFunil={temFunil && !teste} exigeMotivo={oportunidadeAbertaPropria} onClose={() => setAcao(null)} onConfirmar={(dados) => mudarSituacao({ para: acao, ...dados })} />}
     </div>
   );
