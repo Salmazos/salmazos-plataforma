@@ -1,5 +1,5 @@
 -- Propostas: MODELOS SALVOS de MOT e TS (a diretoria salva uma proposta como ponto de partida das próximas).
--- NÃO APLICADA. Quem aplica é o Ölver pelo Claude de revisão.
+-- APLICADA em 30/11/2026 (Supabase, como "propostas_modelos_salvos", conferida por SELECT), pelo Ölver pelo Claude de revisão.
 -- Nenhum DROP, TRUNCATE, DELETE ou alteração de tabela/dado existente; idempotente; tudo numa única transação (se qualquer comando falhar, nada fica
 -- criado). Pressupõe supabase/migration_propostas.sql já aplicada (usa analistas_perfil).
 --
