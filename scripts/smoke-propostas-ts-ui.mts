@@ -831,7 +831,7 @@ await caso("ABA: vigência de hoje, aviso de que o ganho ainda não foi configur
   assert.match(t, /\(em vigor\)/);
   assert.doesNotMatch(t, /ISS|PIS|COFINS|IRPJ|CSLL|[Dd]espesas|[Ll]ucro|[Cc]obertura|[Mm]argem/);
   assert.equal(botoes(r).filter((b) => /editar|apagar|excluir|remover/i.test(txt(b))).length, 0);
-  assert.equal(r.root.findAll((n) => n.type === "input").length, 7, "data + 5 percentuais + interruptor");
+  assert.equal(r.root.findAll((n) => n.type === "input").length, 8, "data + 5 percentuais + interruptor + salário do simulador");
 });
 await caso("SIMULADOR: os casos da planilha (LIMPEZA, Maxsoy, PORTEIRO 2025 e 2026) dão custo, encargos e preço com o ganho digitado, o interruptor muda a base, pela MESMA função pura do servidor, sem rota e sem gravar", async () => {
   const r = await montarAba();
@@ -867,6 +867,32 @@ await caso("SIMULADOR: os casos da planilha (LIMPEZA, Maxsoy, PORTEIRO 2025 e 20
   assert.match(fonte, /from "@\/lib\/propostaTsCalculo"/);
   assert.match(fonte, /calcularPostoTs\(/);
   assert.match(fonte, /precoDoCustoTs\(/);
+});
+await caso("SIMULADOR: o salário começa em R$ 1.000,00 e pode ser alterado; os demais valores seguem os do caso, trocar de caso mantém o salário, salário vazio ou acima do teto só avisa, e nada vai ao servidor", async () => {
+  const r = await montarAba();
+  await digitar(r, DIGITADOS);
+  chamadas = [];
+  const salario = () => r.root.findByType(CampoMoeda);
+  const mudar = async (v: number) => { await act(async () => { salario().props.onChange(v); }); };
+  assert.equal(salario().props.value, 1000);
+  await mudar(2000);
+  const posto = { ...CASOS_SIMULADOR_TS[0].posto, salarioCentavos: 200000 };
+  const direto = calcularPostoTs(posto, { ...PAR_PRECO, ganho_minimo_bp: 2000 });
+  assert.equal(direto.custoUnitCentavos, 200000 + direto.encargosCentavos + 118191, "benefícios, uniforme e operação do caso");
+  assert.match(txt(porData(r, "data-sim-encargos")[0]), reais(direto.encargosCentavos));
+  assert.match(txt(porData(r, "data-sim-custo")[0]), reais(direto.custoUnitCentavos));
+  assert.match(txt(porData(r, "data-sim-preco")[0]), reais(precoDoCustoTs(direto.custoUnitCentavos, 3000)));
+  await act(async () => { campoPct(r, "caso_simulador").props.onChange({ target: { value: "porteiro2026" } }); });
+  assert.equal(salario().props.value, 2000);
+  await mudar(0);
+  assert.match(txt(porData(r, "data-sim-incompleto")[0]), /Informe o salário/);
+  assert.equal(porData(r, "data-sim-custo").length, 0);
+  await mudar(999999999999);
+  assert.equal(porData(r, "data-sim-custo").length, 0);
+  assert.equal(porData(r, "data-sim-incompleto").length, 1);
+  await mudar(1000);
+  assert.equal(porData(r, "data-sim-custo").length, 1);
+  assert.equal(chamadas.length, 0);
 });
 await caso("ABA: cadastrar pede confirmação, envia a data, os 5 percentuais em PONTOS-BASE e o interruptor (nova vigência, sempre POST) e depois recarrega com aviso de sucesso; 'Voltar' não envia", async () => {
   const r = await montarAba();

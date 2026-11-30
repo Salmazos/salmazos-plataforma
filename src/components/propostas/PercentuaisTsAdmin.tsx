@@ -5,6 +5,7 @@ import { BP_MAXIMO, CHAVES_ENCARGOS_TS, CHAVES_GANHO_TS, GANHO_MAXIMO_BP, calcul
 import { MSG_GANHO_MINIMO_MAIOR, ROTULO_PARAMETRO_TS } from "@/lib/propostaTs";
 import { formatarCentavosBRL, formatarPercentualBp } from "@/lib/propostaMotCalculo";
 import { percentualParaBp, MSG_VIGENCIA_NO_PASSADO } from "@/components/propostas/PercentuaisMotAdmin";
+import CampoMoeda from "@/components/ui/CampoMoeda";
 import { Aviso, btnPrimario, btnSecundario, cardStyle, fmtData, fmtDataHora, inputStyle, labelStyle, lerResposta } from "@/components/propostas/propostasUi";
 
 // Aba "Percentuais da Terceirização" (só gestor/diretoria: a página só a mostra para eles e a rota confere de novo). Os percentuais ficam em pontos-base no banco
@@ -66,6 +67,8 @@ export default function PercentuaisTsAdmin({ podeEditar = true }: { podeEditar?:
   const [valores, setValores] = useState<Record<string, string>>({});
   const [sobreAdicionais, setSobreAdicionais] = useState(true);
   const [casoSim, setCasoSim] = useState(CASOS_SIMULADOR_TS[0].codigo);
+  // Em reais. Começa no salário de exemplo da planilha; trocar de caso mantém o que foi digitado.
+  const [salarioSim, setSalarioSim] = useState(CASOS_SIMULADOR_TS[0].posto.salarioCentavos / 100);
   const [confirmando, setConfirmando] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
@@ -160,7 +163,17 @@ export default function PercentuaisTsAdmin({ podeEditar = true }: { podeEditar?:
   );
   const vigenteConfigurada = (dados.vigentes?.ganho_padrao_bp ?? 0) > 0;
   const escolhido = CASOS_SIMULADOR_TS.find((c) => c.codigo === casoSim) ?? CASOS_SIMULADOR_TS[0];
-  const sim = parametrosDigitados ? simularPostoTs(escolhido.posto, parametrosDigitados) : null;
+  const salarioSimCentavos = Math.round(salarioSim * 100);
+  let sim: ReturnType<typeof simularPostoTs> | null = null;
+  let erroSim = salarioSimCentavos > 0 ? "" : "Informe o salário para simular.";
+  if (!erroSim && parametrosDigitados) {
+    try {
+      sim = simularPostoTs({ ...escolhido.posto, salarioCentavos: salarioSimCentavos }, parametrosDigitados);
+    } catch (e) {
+      // A lib recusa valores acima do teto: a mensagem dela aparece no lugar do resultado.
+      erroSim = e instanceof Error ? e.message : "Não foi possível simular este salário.";
+    }
+  }
 
   return (
     <div data-percentuais-ts style={{ display: "grid", gap: 16 }}>
@@ -213,11 +226,15 @@ export default function PercentuaisTsAdmin({ podeEditar = true }: { podeEditar?:
 
           <div data-simulador style={{ marginTop: 12, padding: "8px 10px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 14 }}>
             <div style={{ fontWeight: 700, marginBottom: 4 }}>Simulador (não grava nada)</div>
-            <div style={{ fontSize: 12, color: "#6B7280", marginBottom: 6 }}>Casos da planilha (salário R$ 1.000,00, 1 efetivo): o mesmo cálculo das propostas, com os percentuais e o ganho padrão digitados acima.</div>
+            <div style={{ fontSize: 12, color: "#6B7280", marginBottom: 6 }}>Casos da planilha (1 efetivo): o mesmo cálculo das propostas, com os percentuais e o ganho padrão digitados acima. O salário pode ser alterado; os demais valores são os do caso.</div>
             <div style={{ maxWidth: 260, marginBottom: 6 }}>
               <select style={inputStyle} value={casoSim} aria-label="Caso do simulador" data-campo="caso_simulador" onChange={(e) => setCasoSim(e.target.value)}>
                 {CASOS_SIMULADOR_TS.map((c) => <option key={c.codigo} value={c.codigo}>{c.rotulo}</option>)}
               </select>
+            </div>
+            <div data-salario-simulador style={{ maxWidth: 260, marginBottom: 6 }}>
+              <label style={labelStyle}>Salário</label>
+              <CampoMoeda value={salarioSim || null} onChange={setSalarioSim} placeholder="R$ 0,00" style={{ ...inputStyle, width: "100%", boxSizing: "border-box" }} />
             </div>
             {sim ? (
               <div style={{ display: "grid", gap: 2 }}>
@@ -226,7 +243,7 @@ export default function PercentuaisTsAdmin({ podeEditar = true }: { podeEditar?:
                 <div>Preço mensal: <strong data-sim-preco>{sim.preco !== null ? formatarCentavosBRL(sim.preco) : "—"}</strong>{sim.preco === null && <span style={{ color: "#6B7280", fontSize: 12 }}> (informe o ganho padrão)</span>}</div>
               </div>
             ) : (
-              <div data-sim-incompleto style={{ color: "#6B7280", fontSize: 13 }}>Preencha todos os percentuais com até 2 casas para simular.</div>
+              <div data-sim-incompleto style={{ color: "#6B7280", fontSize: 13 }}>{erroSim || "Preencha todos os percentuais com até 2 casas para simular."}</div>
             )}
           </div>
 
