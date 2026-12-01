@@ -63,9 +63,13 @@ export interface ContaPagarRow {
 
 interface Props {
   // Faturamento Unidades: a tela sempre opera numa unidade só (ver painel/faturamento-hortolandia/page.tsx).
-  unidadeId: string;
+  // null = empresa que não é unidade (Serviços Especializados): nada de unidade vai na URL nem no corpo.
+  unidadeId: string | null;
+  // Base das rotas (entradas, saídas e imposto seguem os mesmos sub-caminhos em qualquer base).
+  apiBase: string;
   nomeUnidade: string;
   unidadesOpcoes: { id: string; nome: string }[];
+  opcoesExtras: { href: string; nome: string; ativo?: boolean }[];
   // Só a unidade Monte Mor/Hortolândia divide em abas Hortolândia | Monte Mor | A definir; SBC segue só por unidade_id.
   usaUnidadeFaturamento: boolean;
   // Não-sócio liberado pelo acesso customizado (ex: supervisor de SBC) só visualiza — a API
@@ -122,8 +126,10 @@ type FiltroTab = "pendente" | "pago" | "cancelado" | "todas";
 
 export default function FaturamentoHortolandiaPageClient({
   unidadeId,
+  apiBase,
   nomeUnidade,
   unidadesOpcoes,
+  opcoesExtras,
   usaUnidadeFaturamento,
   somenteLeitura,
   rowsIniciais,
@@ -294,7 +300,7 @@ export default function FaturamentoHortolandiaPageClient({
     setMes(novoMes);
     setErroImposto("");
     try {
-      const res = await fetch(`/api/faturamento-hortolandia/imposto?ano=${novoAno}&mes=${novoMes}&unidade=${unidadeId}`);
+      const res = await fetch(`${apiBase}/imposto?ano=${novoAno}&mes=${novoMes}${unidadeId ? `&unidade=${unidadeId}` : ""}`);
       const json = await res.json();
       setPercentualImposto(json.data?.percentual ?? null);
       setPercentualInput(json.data?.percentual?.toString() ?? "");
@@ -337,10 +343,10 @@ export default function FaturamentoHortolandiaPageClient({
     setErroImposto("");
     setImpostoSalvo(false);
     try {
-      const res = await fetch("/api/faturamento-hortolandia/imposto", {
+      const res = await fetch(`${apiBase}/imposto`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ unidade_id: unidadeId, ano, mes, percentual }),
+        body: JSON.stringify({ ...(unidadeId ? { unidade_id: unidadeId } : {}), ano, mes, percentual }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -390,7 +396,7 @@ export default function FaturamentoHortolandiaPageClient({
   // Edição inline do imposto por linha (ImpostoLinhaCelula) — PATCH direto, sem passar pelo
   // modal de editar lançamento, pra corrigir uma exceção pontual com o mínimo de cliques.
   async function handleSalvarImpostoLinha(id: string, novoValor: number | null): Promise<boolean> {
-    const res = await fetch(`/api/faturamento-hortolandia/${id}`, {
+    const res = await fetch(`${apiBase}/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ imposto_percentual_manual: novoValor }),
@@ -408,8 +414,10 @@ export default function FaturamentoHortolandiaPageClient({
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Faturamento Unidades — {nomeUnidade}</h1>
-          <p className="text-sm text-gray-500 mt-1 mb-3">Contas a receber e a pagar — controle manual por unidade.</p>
-          <SeletorUnidade unidades={unidadesOpcoes} unidadeSel={unidadeId} basePath="/painel/faturamento-hortolandia" semTodas />
+          <p className="text-sm text-gray-500 mt-1 mb-3">
+            Contas a receber e a pagar — controle manual por {unidadeId ? "unidade" : "empresa"}.
+          </p>
+          <SeletorUnidade unidades={unidadesOpcoes} unidadeSel={unidadeId} basePath="/painel/faturamento-hortolandia" semTodas extras={opcoesExtras} />
         </div>
         {/* Contextual à visão ativa (Entradas/Saídas) — mesmo botão, destino diferente,
             pra não duplicar "+ Novo lançamento" na tela. */}
@@ -882,6 +890,7 @@ export default function FaturamentoHortolandiaPageClient({
 
       {contaAberta && (
         <ModalContaReceberHortolandia
+          apiBase={apiBase}
           unidadeId={unidadeId}
           usaUnidadeFaturamento={usaUnidadeFaturamento}
           unidadeFaturamentoPadrao={aba === "a_definir" ? "" : aba}
@@ -894,6 +903,7 @@ export default function FaturamentoHortolandiaPageClient({
 
       {contaPagarAberta && (
         <ModalContaPagarHortolandia
+          apiBase={apiBase}
           unidadeId={unidadeId}
           usaUnidadeFaturamento={usaUnidadeFaturamento}
           unidadeFaturamentoPadrao={aba === "a_definir" ? "" : aba}

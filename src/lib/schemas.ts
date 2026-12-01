@@ -1789,6 +1789,14 @@ export const contaPagarHortolandiaCreateSchema = contaPagarHortolandiaBase.exten
 
 export const contaPagarHortolandiaUpdateSchema = contaPagarHortolandiaBase.partial();
 
+// ── Serviços Especializados — mesmos campos do Faturamento Unidades, sem unidade_id nem unidade_faturamento (a empresa não é
+// uma unidade; o que vier a mais no corpo é descartado pelo zod).
+export const servicosEspContaReceberCreateSchema = contaReceberHortolandiaBase.omit({ unidade_faturamento: true });
+export const servicosEspContaReceberUpdateSchema = contaReceberHortolandiaUpdateSchema.omit({ unidade_faturamento: true });
+export const servicosEspContaPagarCreateSchema = contaPagarHortolandiaBase.omit({ unidade_faturamento: true });
+export const servicosEspContaPagarUpdateSchema = servicosEspContaPagarCreateSchema.partial();
+export const servicosEspImpostoSchema = faturamentoHortolandiaImpostoSchema.omit({ unidade_id: true });
+
 export const rescisaoAvisoPlataformaCreateSchema = z.object({
   usuario_id: z.string().uuid(),
 });

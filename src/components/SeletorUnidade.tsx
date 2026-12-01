@@ -6,23 +6,35 @@ export default function SeletorUnidade({
   unidadeSel,
   basePath,
   semTodas = false,
+  extras = [],
 }: {
   unidades: { id: string; nome: string }[];
   unidadeSel: string | null;
   basePath: string;
   // Telas que sempre operam numa unidade só (Faturamento Unidades) não têm a opção "Todas".
   semTodas?: boolean;
+  // Opções que não são unidade (ex.: a empresa Serviços Especializados no Faturamento Unidades), com link próprio.
+  extras?: { href: string; nome: string; ativo?: boolean }[];
 }) {
-  if (unidades.length < 2) return null;
-  const opcoes = semTodas ? unidades : [{ id: null as string | null, nome: "Todas as unidades" }, ...unidades];
+  if (unidades.length + extras.length < 2) return null;
+  const todas = semTodas ? unidades : [{ id: null as string | null, nome: "Todas as unidades" }, ...unidades];
+  const opcoes = [
+    ...todas.map((u) => ({
+      key: u.id ?? "todas",
+      href: u.id ? `${basePath}?unidade=${u.id}` : basePath,
+      nome: u.nome,
+      ativo: u.id === unidadeSel,
+    })),
+    ...extras.map((e) => ({ key: e.href, href: e.href, nome: e.nome, ativo: e.ativo === true })),
+  ];
   return (
     <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap" }}>
       {opcoes.map((u) => {
-        const ativo = u.id === unidadeSel;
+        const ativo = u.ativo;
         return (
           <a
-            key={u.id ?? "todas"}
-            href={u.id ? `${basePath}?unidade=${u.id}` : basePath}
+            key={u.key}
+            href={u.href}
             style={{
               padding: "6px 14px",
               borderRadius: 999,

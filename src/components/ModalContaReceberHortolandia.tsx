@@ -18,7 +18,9 @@ interface ClienteOpcao {
 export type LancamentoInicial = Partial<Pick<FormState, "cliente_id" | "valor" | "data_vencimento" | "observacoes" | "unidade_faturamento">>;
 
 interface Props {
-  unidadeId: string;
+  // null = empresa que não é unidade (Serviços Especializados): clientes das duas unidades e nada de unidade_id no corpo.
+  unidadeId: string | null;
+  apiBase?: string;
   // Só a unidade Monte Mor/Hortolândia usa o campo; SBC não mostra nem envia.
   usaUnidadeFaturamento: boolean;
   // Aba aberta na tela — sugestão na criação quando o cliente ainda não tem unidade de faturamento (editável).
@@ -59,7 +61,7 @@ function estadoInicial(conta: ContaReceberRow | null, inicial?: LancamentoInicia
   };
 }
 
-export default function ModalContaReceberHortolandia({ unidadeId, usaUnidadeFaturamento, unidadeFaturamentoPadrao, conta, inicial, onClose, onSalva, onExcluida }: Props) {
+export default function ModalContaReceberHortolandia({ unidadeId, apiBase = "/api/faturamento-hortolandia", usaUnidadeFaturamento, unidadeFaturamentoPadrao, conta, inicial, onClose, onSalva, onExcluida }: Props) {
   const [clientes, setClientes] = useState<ClienteOpcao[]>([]);
   const [form, setForm] = useState<FormState>(estadoInicial(conta, inicial));
   const [salvando, setSalvando] = useState(false);
@@ -67,12 +69,17 @@ export default function ModalContaReceberHortolandia({ unidadeId, usaUnidadeFatu
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/clientes")
+    // Sem unidade: todos os ativos, mantendo na lista o cliente do lançamento aberto mesmo que tenha ficado inativo.
+    fetch(unidadeId ? "/api/clientes" : `/api/clientes?ativos=1${conta ? `&incluir=${conta.clienteId}` : ""}`)
       .then((r) => r.json())
       // Só clientes da unidade do faturamento aberto — a API recusa cliente de outra unidade.
-      .then((j) => setClientes((j.data ?? []).filter((c: ClienteOpcao) => c.ativo !== false && c.unidade_id === unidadeId)))
+      .then((j) =>
+        setClientes(
+          (j.data ?? []).filter((c: ClienteOpcao) => (unidadeId ? c.ativo !== false && c.unidade_id === unidadeId : true))
+        )
+      )
       .catch(() => setClientes([]));
-  }, [unidadeId]);
+  }, [unidadeId, conta]);
 
   // Criação: o lançamento guarda a unidade de faturamento do cliente no momento (snapshot, editável aqui). Cliente sem unidade definida
   // cai na aba aberta; se a aba for "A definir" fica em branco e o campo obrigatório pede para escolher.
@@ -109,11 +116,11 @@ export default function ModalContaReceberHortolandia({ unidadeId, usaUnidadeFatu
         // Na edição, vazio volta para "a definir"; SBC não envia o campo.
         ...(usaUnidadeFaturamento ? { unidade_faturamento: form.unidade_faturamento || null } : {}),
       };
-      const res = await fetch(conta ? `/api/faturamento-hortolandia/${conta.id}` : "/api/faturamento-hortolandia", {
+      const res = await fetch(conta ? `${apiBase}/${conta.id}` : apiBase, {
         method: conta ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         // Unidade só na criação — a edição nunca troca a unidade do lançamento.
-        body: JSON.stringify(conta ? payload : { ...payload, unidade_id: unidadeId }),
+        body: JSON.stringify(conta || !unidadeId ? payload : { ...payload, unidade_id: unidadeId }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -146,7 +153,7 @@ export default function ModalContaReceberHortolandia({ unidadeId, usaUnidadeFatu
     setExcluindo(true);
     setErro(null);
     try {
-      const res = await fetch(`/api/faturamento-hortolandia/${conta.id}`, { method: "DELETE" });
+      const res = await fetch(`${apiBase}/${conta.id}`, { method: "DELETE" });
       const json = await res.json();
       if (!res.ok) {
         setErro(json.error ?? "Erro ao excluir.");

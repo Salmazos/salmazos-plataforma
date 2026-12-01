@@ -7,7 +7,9 @@ import { MSG_UNIDADE_FATURAMENTO_OBRIGATORIA } from "@/lib/unidadeFaturamento";
 import type { ContaPagarRow } from "./FaturamentoHortolandiaPageClient";
 
 interface Props {
-  unidadeId: string;
+  // null = empresa que não é unidade (Serviços Especializados): clientes das duas unidades e nada de unidade_id no corpo.
+  unidadeId: string | null;
+  apiBase?: string;
   // Só a unidade Monte Mor/Hortolândia usa o campo; SBC não mostra nem envia.
   usaUnidadeFaturamento: boolean;
   // Aba aberta na tela — sugestão na criação (editável).
@@ -36,7 +38,7 @@ function estadoInicial(conta: ContaPagarRow | null, padrao: string): FormState {
   };
 }
 
-export default function ModalContaPagarHortolandia({ unidadeId, usaUnidadeFaturamento, unidadeFaturamentoPadrao, conta, onClose, onSalva, onExcluida }: Props) {
+export default function ModalContaPagarHortolandia({ unidadeId, apiBase = "/api/faturamento-hortolandia", usaUnidadeFaturamento, unidadeFaturamentoPadrao, conta, onClose, onSalva, onExcluida }: Props) {
   const [form, setForm] = useState<FormState>(estadoInicial(conta, unidadeFaturamentoPadrao));
   const [salvando, setSalvando] = useState(false);
   const [excluindo, setExcluindo] = useState(false);
@@ -63,12 +65,12 @@ export default function ModalContaPagarHortolandia({ unidadeId, usaUnidadeFatura
         ...(usaUnidadeFaturamento ? { unidade_faturamento: form.unidade_faturamento || null } : {}),
       };
       const res = await fetch(
-        conta ? `/api/faturamento-hortolandia/saidas/${conta.id}` : "/api/faturamento-hortolandia/saidas",
+        conta ? `${apiBase}/saidas/${conta.id}` : `${apiBase}/saidas`,
         {
           method: conta ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
           // Unidade só na criação — a edição nunca troca a unidade do lançamento.
-          body: JSON.stringify(conta ? payload : { ...payload, unidade_id: unidadeId }),
+          body: JSON.stringify(conta || !unidadeId ? payload : { ...payload, unidade_id: unidadeId }),
         }
       );
       const json = await res.json();
@@ -96,7 +98,7 @@ export default function ModalContaPagarHortolandia({ unidadeId, usaUnidadeFatura
     setExcluindo(true);
     setErro(null);
     try {
-      const res = await fetch(`/api/faturamento-hortolandia/saidas/${conta.id}`, { method: "DELETE" });
+      const res = await fetch(`${apiBase}/saidas/${conta.id}`, { method: "DELETE" });
       const json = await res.json();
       if (!res.ok) {
         setErro(json.error ?? "Erro ao excluir.");

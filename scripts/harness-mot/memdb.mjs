@@ -22,6 +22,9 @@ const RELACOES = {
   cobrancas_rs: { vagas: { alvo: "vagas", local: "vaga_id" }, clientes: { alvo: "clientes", local: "cliente_id" } },
   // E-mail do pacote para a contabilidade (scripts/verificar-email-pacote-contabilidade.mts): a admissão lê o candidato e a vaga (com o cliente).
   admissoes: { candidatos: { alvo: "candidatos", local: "candidato_id" }, vagas: { alvo: "vagas", local: "vaga_id" } },
+  // Faturamento Unidades e Serviços Especializados (scripts/verificar-servicos-especializados.mts): o recebimento traz o nome do cliente.
+  contas_receber_hortolandia: { clientes: { alvo: "clientes", local: "cliente_id" } },
+  servicos_esp_contas_receber: { clientes: { alvo: "clientes", local: "cliente_id" } },
 };
 
 export function criarDb(seed = {}) {
@@ -294,7 +297,8 @@ class Consulta {
           const chaves = (this.opcoesUpsert.onConflict ?? "id").split(",");
           const existente = tabela.find((l) => chaves.every((c) => l[c] === linha[c]));
           if (existente) {
-            if (!this.opcoesUpsert.ignoreDuplicates) Object.assign(existente, bruto);
+            // Como o Postgres (ON CONFLICT DO UPDATE ... RETURNING): a linha atualizada volta; DO NOTHING não devolve nada.
+            if (!this.opcoesUpsert.ignoreDuplicates) criadas.push(Object.assign(existente, bruto));
             continue;
           }
         }
