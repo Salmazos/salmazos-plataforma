@@ -297,7 +297,7 @@ await ok("tabelas novas ausentes: unidades funcionam sem consultá-las; a empres
 await ok("migration: aditiva, idempotente, RLS sem policy, sem anon/authenticated e sem colunas de unidade", () => {
   const sql = readFileSync(new URL("../supabase/migration_servicos_especializados_faturamento.sql", import.meta.url), "utf8");
   const codigo = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").toLowerCase();
-  assert.match(sql, /NÃO APLICADA/);
+  assert.match(sql, /APLICADA em 01\/12\/2026/);
   for (const t of NOVAS) {
     assert.ok(codigo.includes(`create table if not exists public.${t}`), t);
     assert.ok(codigo.includes(`alter table public.${t} enable row level security`), t);

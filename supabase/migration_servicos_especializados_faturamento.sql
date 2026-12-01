@@ -1,5 +1,5 @@
 -- Faturamento da empresa "Salmazos Serviços Especializados" (outro CNPJ), na mesma tela de Faturamento Unidades.
--- NÃO APLICADA. Quem aplica é o revisor, depois do "pode aplicar".
+-- APLICADA em 01/12/2026 pelo revisor.
 --
 -- NÃO é uma unidade (decisão do Ölver): não há linha nova em "unidades" e nada dela vai para as tabelas "_hortolandia".
 -- As 3 tabelas espelham a definição real em produção de contas_receber_hortolandia, contas_pagar_hortolandia e
