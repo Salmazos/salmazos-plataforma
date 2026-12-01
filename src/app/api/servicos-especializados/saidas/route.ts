@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { checarAcessoServicosEspecializados } from "@/lib/servicosEspecializadosAuth";
+import { checarAcessoServicosEspecializados, checarServicoDoLancamento } from "@/lib/servicosEspecializadosAuth";
 import { TABELA_SE_PAGAR } from "@/lib/servicosEspecializados";
 import { parseBody, servicosEspContaPagarCreateSchema } from "@/lib/schemas";
 import { registrarAuditoria, resolverNomeUsuario } from "@/lib/audit";
@@ -34,6 +34,9 @@ export async function POST(request: NextRequest) {
   const parsed = parseBody(servicosEspContaPagarCreateSchema, body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
+  const servicoInvalido = await checarServicoDoLancamento({ servicoIdAtual: null, servicoIdNovo: parsed.data.servico_id, comCliente: false });
+  if (servicoInvalido) return servicoInvalido;
+
   const svc = createServiceClient();
   const { data, error } = await svc.from(TABELA_SE_PAGAR).insert({ ...parsed.data, criado_por: user.id }).select("*").single();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
@@ -44,7 +47,7 @@ export async function POST(request: NextRequest) {
     acao: "conta_pagar_servicos_esp_criada",
     entidade: TABELA_SE_PAGAR,
     entidade_id: data.id,
-    detalhes: { valor: data.valor, data_pagamento: data.data_pagamento, responsavel: data.responsavel },
+    detalhes: { servico_id: data.servico_id, valor: data.valor, data_pagamento: data.data_pagamento, responsavel: data.responsavel },
   });
 
   return NextResponse.json({ data });

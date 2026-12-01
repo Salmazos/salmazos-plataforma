@@ -4,6 +4,7 @@ import { useState } from "react";
 import CampoMoeda from "@/components/ui/CampoMoeda";
 import CampoUnidadeFaturamento from "@/components/ui/CampoUnidadeFaturamento";
 import { MSG_UNIDADE_FATURAMENTO_OBRIGATORIA } from "@/lib/unidadeFaturamento";
+import type { ServicoRow } from "@/lib/servicosEspecializados";
 import type { ContaPagarRow } from "./FaturamentoHortolandiaPageClient";
 
 interface Props {
@@ -14,6 +15,8 @@ interface Props {
   usaUnidadeFaturamento: boolean;
   // Aba aberta na tela — sugestão na criação (editável).
   unidadeFaturamentoPadrao: string;
+  // Só a Serviços Especializados passa a lista: o serviço/orçamento é obrigatório e a saída vira custo dele.
+  servicos?: ServicoRow[];
   conta: ContaPagarRow | null;
   onClose: () => void;
   onSalva: (row: ContaPagarRow) => void;
@@ -21,6 +24,7 @@ interface Props {
 }
 
 interface FormState {
+  servico_id: string;
   data_pagamento: string;
   descricao: string;
   valor: number;
@@ -30,6 +34,7 @@ interface FormState {
 
 function estadoInicial(conta: ContaPagarRow | null, padrao: string): FormState {
   return {
+    servico_id: conta?.servicoId ?? "",
     data_pagamento: conta?.dataPagamento ?? "",
     descricao: conta?.descricao ?? "",
     valor: conta?.valor ?? 0,
@@ -38,8 +43,10 @@ function estadoInicial(conta: ContaPagarRow | null, padrao: string): FormState {
   };
 }
 
-export default function ModalContaPagarHortolandia({ unidadeId, apiBase = "/api/faturamento-hortolandia", usaUnidadeFaturamento, unidadeFaturamentoPadrao, conta, onClose, onSalva, onExcluida }: Props) {
+export default function ModalContaPagarHortolandia({ unidadeId, apiBase = "/api/faturamento-hortolandia", usaUnidadeFaturamento, unidadeFaturamentoPadrao, servicos, conta, onClose, onSalva, onExcluida }: Props) {
   const [form, setForm] = useState<FormState>(estadoInicial(conta, unidadeFaturamentoPadrao));
+  // Só serviços não cancelados (mais o da própria saída, se ele foi cancelado depois, para a edição continuar mostrando).
+  const servicosDisponiveis = (servicos ?? []).filter((s) => s.situacao !== "cancelado" || s.id === conta?.servicoId);
   const [salvando, setSalvando] = useState(false);
   const [excluindo, setExcluindo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -49,6 +56,7 @@ export default function ModalContaPagarHortolandia({ unidadeId, apiBase = "/api/
   }
 
   async function salvar() {
+    if (servicos && !form.servico_id) return setErro("Escolha o serviço deste lançamento.");
     if (!form.data_pagamento) return setErro("Informe a data de pagamento.");
     if (!form.descricao.trim()) return setErro("Informe a descrição do pagamento.");
     if (!form.responsavel.trim()) return setErro("Informe o responsável.");
@@ -57,6 +65,7 @@ export default function ModalContaPagarHortolandia({ unidadeId, apiBase = "/api/
     setErro(null);
     try {
       const payload = {
+        ...(servicos ? { servico_id: form.servico_id } : {}),
         data_pagamento: form.data_pagamento,
         descricao: form.descricao.trim(),
         valor: form.valor,
@@ -85,6 +94,7 @@ export default function ModalContaPagarHortolandia({ unidadeId, apiBase = "/api/
         descricao: s.descricao,
         valor: s.valor,
         responsavel: s.responsavel,
+        servicoId: s.servico_id ?? null,
         unidadeFaturamento: s.unidade_faturamento ?? null,
       });
     } finally {
@@ -124,6 +134,23 @@ export default function ModalContaPagarHortolandia({ unidadeId, apiBase = "/api/
           </div>
 
           {erro && <div className="bg-red-50 text-red-700 text-sm rounded-lg px-3 py-2">{erro}</div>}
+
+          {servicos && (
+            <div>
+              <label className="label">Serviço / orçamento *</label>
+              <select className="input-field" value={form.servico_id} onChange={(e) => set("servico_id", e.target.value)}>
+                <option value="">Selecione...</option>
+                {servicosDisponiveis.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nome} — {s.clienteNome}
+                  </option>
+                ))}
+              </select>
+              {conta && !conta.servicoId && (
+                <p className="text-xs text-amber-700 mt-1">Lançamento antigo sem serviço: escolha o serviço para poder salvar.</p>
+              )}
+            </div>
+          )}
 
           <div>
             <label className="label">Data de Pagamento *</label>

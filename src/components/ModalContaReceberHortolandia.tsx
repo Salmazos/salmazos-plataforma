@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import CampoMoeda from "@/components/ui/CampoMoeda";
 import CampoUnidadeFaturamento from "@/components/ui/CampoUnidadeFaturamento";
 import { ehUnidadeFaturamento, MSG_UNIDADE_FATURAMENTO_OBRIGATORIA } from "@/lib/unidadeFaturamento";
+import type { ServicoRow } from "@/lib/servicosEspecializados";
 import type { ContaReceberRow } from "./FaturamentoHortolandiaPageClient";
 
 interface ClienteOpcao {
@@ -25,6 +26,8 @@ interface Props {
   usaUnidadeFaturamento: boolean;
   // Aba aberta na tela — sugestão na criação quando o cliente ainda não tem unidade de faturamento (editável).
   unidadeFaturamentoPadrao: string;
+  // Só a Serviços Especializados passa a lista: o serviço/orçamento é obrigatório e define o cliente da entrada.
+  servicos?: ServicoRow[];
   conta: ContaReceberRow | null;
   inicial?: LancamentoInicial;
   onClose: () => void;
@@ -34,6 +37,7 @@ interface Props {
 
 interface FormState {
   cliente_id: string;
+  servico_id: string;
   numero_nf: string;
   valor: number;
   data_vencimento: string;
@@ -50,6 +54,7 @@ function estadoInicial(conta: ContaReceberRow | null, inicial?: LancamentoInicia
   }
   return {
     cliente_id: conta?.clienteId ?? "",
+    servico_id: conta?.servicoId ?? "",
     numero_nf: conta?.numeroNf ?? "",
     valor: conta?.valor ?? 0,
     data_vencimento: conta?.dataVencimento ?? "",
@@ -61,14 +66,20 @@ function estadoInicial(conta: ContaReceberRow | null, inicial?: LancamentoInicia
   };
 }
 
-export default function ModalContaReceberHortolandia({ unidadeId, apiBase = "/api/faturamento-hortolandia", usaUnidadeFaturamento, unidadeFaturamentoPadrao, conta, inicial, onClose, onSalva, onExcluida }: Props) {
+export default function ModalContaReceberHortolandia({ unidadeId, apiBase = "/api/faturamento-hortolandia", usaUnidadeFaturamento, unidadeFaturamentoPadrao, servicos, conta, inicial, onClose, onSalva, onExcluida }: Props) {
   const [clientes, setClientes] = useState<ClienteOpcao[]>([]);
   const [form, setForm] = useState<FormState>(estadoInicial(conta, inicial));
   const [salvando, setSalvando] = useState(false);
   const [excluindo, setExcluindo] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
 
+  // Só serviços não cancelados (mais o do próprio lançamento, se ele foi cancelado depois, para a edição continuar mostrando).
+  const servicosDisponiveis = (servicos ?? []).filter((s) => s.situacao !== "cancelado" || s.id === conta?.servicoId);
+  const servicoEscolhido = servicos?.find((s) => s.id === form.servico_id) ?? null;
+
   useEffect(() => {
+    // Com serviço, o cliente é o do serviço: não precisa da lista de clientes.
+    if (servicos) return;
     // Sem unidade: todos os ativos, mantendo na lista o cliente do lançamento aberto mesmo que tenha ficado inativo.
     fetch(unidadeId ? "/api/clientes" : `/api/clientes?ativos=1${conta ? `&incluir=${conta.clienteId}` : ""}`)
       .then((r) => r.json())
@@ -79,7 +90,7 @@ export default function ModalContaReceberHortolandia({ unidadeId, apiBase = "/ap
         )
       )
       .catch(() => setClientes([]));
-  }, [unidadeId, conta]);
+  }, [unidadeId, conta, servicos]);
 
   // Criação: o lançamento guarda a unidade de faturamento do cliente no momento (snapshot, editável aqui). Cliente sem unidade definida
   // cai na aba aberta; se a aba for "A definir" fica em branco e o campo obrigatório pede para escolher.
@@ -98,6 +109,7 @@ export default function ModalContaReceberHortolandia({ unidadeId, apiBase = "/ap
   }
 
   async function salvar() {
+    if (servicos && !form.servico_id) return setErro("Escolha o serviço deste lançamento.");
     if (!form.cliente_id) return setErro("Selecione um cliente.");
     if (!form.data_vencimento) return setErro("Informe o vencimento.");
     if (usaUnidadeFaturamento && !conta && !form.unidade_faturamento) return setErro(MSG_UNIDADE_FATURAMENTO_OBRIGATORIA);
@@ -106,6 +118,7 @@ export default function ModalContaReceberHortolandia({ unidadeId, apiBase = "/ap
     try {
       const payload = {
         cliente_id: form.cliente_id,
+        ...(servicos ? { servico_id: form.servico_id } : {}),
         numero_nf: form.numero_nf || null,
         valor: form.valor,
         data_vencimento: form.data_vencimento,
@@ -131,6 +144,7 @@ export default function ModalContaReceberHortolandia({ unidadeId, apiBase = "/ap
       onSalva({
         id: c.id,
         clienteId: c.cliente_id,
+        servicoId: c.servico_id ?? null,
         clienteNome: (Array.isArray(c.clientes) ? c.clientes[0]?.nome : c.clientes?.nome) ?? "—",
         numeroNf: c.numero_nf,
         valor: c.valor,
@@ -180,8 +194,42 @@ export default function ModalContaReceberHortolandia({ unidadeId, apiBase = "/ap
 
           {erro && <div className="bg-red-50 text-red-700 text-sm rounded-lg px-3 py-2">{erro}</div>}
 
+          {servicos && (
+            <div>
+              <label className="label">Serviço / orçamento *</label>
+              <select
+                className="input-field"
+                value={form.servico_id}
+                onChange={(e) => {
+                  const escolhido = servicos.find((s) => s.id === e.target.value);
+                  // O cliente da entrada é sempre o do serviço.
+                  setForm((f) => ({ ...f, servico_id: e.target.value, cliente_id: escolhido?.clienteId ?? f.cliente_id }));
+                }}
+              >
+                <option value="">Selecione...</option>
+                {servicosDisponiveis.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nome} — {s.clienteNome}
+                  </option>
+                ))}
+              </select>
+              {!conta?.servicoId && conta && (
+                <p className="text-xs text-amber-700 mt-1">Lançamento antigo sem serviço: escolha o serviço para poder salvar.</p>
+              )}
+            </div>
+          )}
+
           <div>
             <label className="label">Cliente *</label>
+            {servicos ? (
+              <input
+                type="text"
+                className="input-field"
+                readOnly
+                value={servicoEscolhido?.clienteNome ?? ""}
+                placeholder="Definido pelo serviço"
+              />
+            ) : (
             <select
               className="input-field"
               value={form.cliente_id}
@@ -200,6 +248,7 @@ export default function ModalContaReceberHortolandia({ unidadeId, apiBase = "/ap
                 </option>
               ))}
             </select>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-4">

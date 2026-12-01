@@ -6,6 +6,10 @@ import ModalContaReceberHortolandia from "./ModalContaReceberHortolandia";
 import ModalContaPagarHortolandia from "./ModalContaPagarHortolandia";
 import SeletorUnidade from "./SeletorUnidade";
 import ImpostoLinhaCelula from "./ImpostoLinhaCelula";
+import ServicosEspAba from "./ServicosEspAba";
+import ModalServicoEsp from "./ModalServicoEsp";
+import ModalTiposServicoEsp from "./ModalTiposServicoEsp";
+import type { ServicoRow, TipoServicoRow } from "@/lib/servicosEspecializados";
 import {
   FILTROS_INICIAIS,
   type BaseData,
@@ -48,6 +52,8 @@ export interface ContaReceberRow {
   impostoPercentualManual: number | null;
   // Snapshot da unidade de faturamento no lançamento (monte_mor | hortolandia); null = "a definir".
   unidadeFaturamento: string | null;
+  // Só Serviços Especializados: serviço/orçamento do lançamento (null = lançamento antigo, "Sem serviço"). Ausente nas unidades.
+  servicoId?: string | null;
 }
 
 // Contas a pagar (saída) — contraparte de ContaReceberRow. Sem cliente/status/vencimento:
@@ -59,6 +65,7 @@ export interface ContaPagarRow {
   valor: number;
   responsavel: string;
   unidadeFaturamento: string | null;
+  servicoId?: string | null;
 }
 
 interface Props {
@@ -81,9 +88,14 @@ interface Props {
   mesInicial: number;
   impostoInicial: number | null;
   impostosPorMesInicial: Record<string, number>;
+  // Só a Serviços Especializados passa estas props (aba "Serviços", coluna e filtro de serviço, campo nos modais). Ausentes = tela de sempre.
+  servicosIniciais?: ServicoRow[];
+  tiposIniciais?: TipoServicoRow[];
+  // As tabelas de serviços ainda não existem (migration pendente): a tela segue como antes, com um aviso.
+  servicosIndisponivel?: boolean;
 }
 
-type Visao = "entradas" | "saidas";
+type Visao = "entradas" | "saidas" | "servicos";
 
 const STATUS_LABEL: Record<string, { label: string; bg: string; color: string }> = {
   pendente: { label: "Pendente", bg: "#FEF3C7", color: "#92400E" },
@@ -138,6 +150,9 @@ export default function FaturamentoHortolandiaPageClient({
   mesInicial,
   impostoInicial,
   impostosPorMesInicial,
+  servicosIniciais,
+  tiposIniciais,
+  servicosIndisponivel = false,
 }: Props) {
   const searchParams = useSearchParams();
   const [rowsTodas, setRows] = useState(rowsIniciais);
@@ -146,8 +161,27 @@ export default function FaturamentoHortolandiaPageClient({
   // é por lançamento (percentualEfetivo), então a soma das abas fecha com o total da unidade, e o carregamento da página
   // continua trazendo TODOS os lançamentos da unidade_id.
   const [aba, setAba] = useState<BucketFaturamento>("hortolandia");
-  const rows = useMemo(() => (usaUnidadeFaturamento ? filtrarPorBucket(rowsTodas, aba) : rowsTodas), [rowsTodas, aba, usaUnidadeFaturamento]);
-  const saidas = useMemo(() => (usaUnidadeFaturamento ? filtrarPorBucket(saidasTodas, aba) : saidasTodas), [saidasTodas, aba, usaUnidadeFaturamento]);
+  // Serviços Especializados: serviços e tipos (aba "Serviços", coluna "Serviço" e filtro por serviço). Nas unidades ficam desligados.
+  const modoServicos = servicosIniciais !== undefined;
+  const [servicos, setServicos] = useState<ServicoRow[]>(servicosIniciais ?? []);
+  const [tipos, setTipos] = useState<TipoServicoRow[]>(tiposIniciais ?? []);
+  const [servicoAberto, setServicoAberto] = useState<ServicoRow | null | "novo">(null);
+  const [tiposAbertos, setTiposAbertos] = useState(false);
+  // Filtro extra opcional por serviço (Entradas, Saídas e cards): "todos" | "sem_servico" | id do serviço.
+  const [filtroServico, setFiltroServico] = useState("todos");
+  const nomeDoServico = useMemo(() => new Map(servicos.map((s) => [s.id, s.nome])), [servicos]);
+  const servicoCasa = (id: string | null | undefined) =>
+    filtroServico === "todos" || (filtroServico === "sem_servico" ? !id || !nomeDoServico.has(id) : id === filtroServico);
+  const rows = useMemo(() => {
+    const daAba = usaUnidadeFaturamento ? filtrarPorBucket(rowsTodas, aba) : rowsTodas;
+    return modoServicos ? daAba.filter((r) => servicoCasa(r.servicoId)) : daAba;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowsTodas, aba, usaUnidadeFaturamento, filtroServico, servicos]);
+  const saidas = useMemo(() => {
+    const daAba = usaUnidadeFaturamento ? filtrarPorBucket(saidasTodas, aba) : saidasTodas;
+    return modoServicos ? daAba.filter((s) => servicoCasa(s.servicoId)) : daAba;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saidasTodas, aba, usaUnidadeFaturamento, filtroServico, servicos]);
   const contagemEntradas = useMemo(() => contarPorBucket(rowsTodas), [rowsTodas]);
   const contagemSaidas = useMemo(() => contarPorBucket(saidasTodas), [saidasTodas]);
   const [visao, setVisao] = useState<Visao>("entradas");
@@ -330,6 +364,7 @@ export default function FaturamentoHortolandiaPageClient({
   // fica como está: é navegação, não filtro.
   async function handleLimparFiltros() {
     setFiltros(FILTROS_INICIAIS);
+    setFiltroServico("todos");
     if (ano !== anoInicial || mes !== mesInicial) await carregarImpostoDoMes(anoInicial, mesInicial);
   }
 
@@ -393,6 +428,24 @@ export default function FaturamentoHortolandiaPageClient({
     setContaPagarAberta(null);
   }
 
+  function handleServicoSalvo(row: ServicoRow) {
+    setServicos((prev) => (prev.some((s) => s.id === row.id) ? prev.map((s) => (s.id === row.id ? row : s)) : [row, ...prev]));
+    setServicoAberto(null);
+  }
+
+  function handleServicoExcluido(id: string) {
+    setServicos((prev) => prev.filter((s) => s.id !== id));
+    if (filtroServico === id) setFiltroServico("todos");
+    setServicoAberto(null);
+  }
+
+  // Quantos serviços usam cada tipo (tipo em uso nunca é apagado, só inativado).
+  const usoPorTipo = useMemo(() => {
+    const uso: Record<string, number> = {};
+    for (const s of servicos) uso[s.tipoId] = (uso[s.tipoId] ?? 0) + 1;
+    return uso;
+  }, [servicos]);
+
   // Edição inline do imposto por linha (ImpostoLinhaCelula) — PATCH direto, sem passar pelo
   // modal de editar lançamento, pra corrigir uma exceção pontual com o mínimo de cliques.
   async function handleSalvarImpostoLinha(id: string, novoValor: number | null): Promise<boolean> {
@@ -409,6 +462,11 @@ export default function FaturamentoHortolandiaPageClient({
     return true;
   }
 
+  function celulaServico(id: string | null | undefined) {
+    const nome = id ? nomeDoServico.get(id) : undefined;
+    return nome ? <span className="text-gray-700">{nome}</span> : <span className="text-amber-700 italic">Sem serviço</span>;
+  }
+
   return (
     <div className="p-6 md:p-8 max-w-7xl mx-auto">
       <div className="flex items-center justify-between mb-6">
@@ -421,7 +479,17 @@ export default function FaturamentoHortolandiaPageClient({
         </div>
         {/* Contextual à visão ativa (Entradas/Saídas) — mesmo botão, destino diferente,
             pra não duplicar "+ Novo lançamento" na tela. */}
-        {!somenteLeitura && (
+        {!somenteLeitura && visao === "servicos" && (
+          <div className="flex gap-2">
+            <button onClick={() => setTiposAbertos(true)} className="btn-outline">
+              Tipos de serviço
+            </button>
+            <button onClick={() => setServicoAberto("novo")} className="btn-primary">
+              + Novo serviço
+            </button>
+          </div>
+        )}
+        {!somenteLeitura && visao !== "servicos" && (
         <button
           onClick={() => (visao === "entradas" ? setContaAberta("novo") : setContaPagarAberta("novo"))}
           className="btn-primary"
@@ -431,6 +499,11 @@ export default function FaturamentoHortolandiaPageClient({
         )}
       </div>
 
+      {servicosIndisponivel && (
+        <p className="text-amber-800 text-sm bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
+          Os serviços/orçamentos ainda não estão disponíveis (a atualização do banco está pendente). Entradas e saídas aparecem como sempre.
+        </p>
+      )}
       {erroImposto && (
         <p className="text-red-600 text-sm bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-4">{erroImposto}</p>
       )}
@@ -583,6 +656,7 @@ export default function FaturamentoHortolandiaPageClient({
           [
             { valor: "entradas" as const, label: "Entradas" },
             { valor: "saidas" as const, label: "Saídas" },
+            ...(modoServicos ? [{ valor: "servicos" as const, label: "Serviços" }] : []),
           ]
         ).map((opcao) => (
           <button
@@ -610,7 +684,8 @@ export default function FaturamentoHortolandiaPageClient({
           escolhidos, filtram tabela e cards. De/Até vale no lugar do mês. Busca é por visão; Cliente
           só em Entradas; Responsável só em Saídas. */}
       <div className="card p-4 mb-4">
-        <div className="grid grid-cols-2 md:grid-cols-7 gap-3 items-end">
+        <div className={`grid grid-cols-2 gap-3 items-end ${modoServicos && visao !== "servicos" ? "md:grid-cols-8" : "md:grid-cols-7"}`}>
+          {visao !== "servicos" && (
           <div className="col-span-2 md:col-span-2">
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Buscar</label>
             <input
@@ -626,6 +701,7 @@ export default function FaturamentoHortolandiaPageClient({
               className="input-field"
             />
           </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">
               Filtrar por
@@ -669,7 +745,7 @@ export default function FaturamentoHortolandiaPageClient({
               className="input-field"
             />
           </div>
-          {visao === "entradas" ? (
+          {visao === "servicos" ? null : visao === "entradas" ? (
             <div>
               <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Cliente</label>
               <select
@@ -704,12 +780,26 @@ export default function FaturamentoHortolandiaPageClient({
               </select>
             </div>
           )}
+          {modoServicos && visao !== "servicos" && (
+            <div>
+              <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Serviço</label>
+              <select value={filtroServico} onChange={(e) => setFiltroServico(e.target.value)} className="input-field">
+                <option value="todos">Todos</option>
+                <option value="sem_servico">Sem serviço</option>
+                {servicos.map((sv) => (
+                  <option key={sv.id} value={sv.id}>
+                    {sv.nome}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-3 mt-3">
           <button
             type="button"
             onClick={handleLimparFiltros}
-            disabled={!haFiltroAtivo(filtros)}
+            disabled={!haFiltroAtivo(filtros) && filtroServico === "todos"}
             className="btn-outline disabled:opacity-50"
             style={{ padding: "6px 12px", fontSize: 12 }}
           >
@@ -734,7 +824,21 @@ export default function FaturamentoHortolandiaPageClient({
         </div>
       </div>
 
-      {visao === "entradas" ? (
+      {visao === "servicos" ? (
+        <ServicosEspAba
+          servicos={servicos}
+          tipos={tipos}
+          entradas={rowsTodas}
+          saidas={saidasTodas}
+          impostosPorMes={impostosPorMes}
+          periodo={periodoTabela}
+          baseData={filtros.baseData}
+          somenteLeitura={somenteLeitura}
+          onEditarServico={(sv) => setServicoAberto(sv)}
+          onEditarEntrada={(e) => setContaAberta(e)}
+          onEditarSaida={(sd) => setContaPagarAberta(sd)}
+        />
+      ) : visao === "entradas" ? (
         <>
           <div className="flex gap-2 mb-4 border-b border-gray-200">
             {(["pendente", "pago", "cancelado", "todas"] as FiltroTab[]).map((t) => (
@@ -764,6 +868,7 @@ export default function FaturamentoHortolandiaPageClient({
                   <th className="py-2 px-3 text-center">Dias p/ venc.</th>
                   <th className="py-2 px-3">Pagamento</th>
                   <th className="py-2 px-3">Status</th>
+                  {modoServicos && <th className="py-2 px-3">Serviço</th>}
                 </tr>
               </thead>
               <tbody>
@@ -806,12 +911,13 @@ export default function FaturamentoHortolandiaPageClient({
                           {s.label}
                         </span>
                       </td>
+                      {modoServicos && <td className="py-2 px-3">{celulaServico(row.servicoId)}</td>}
                     </tr>
                   );
                 })}
                 {rowsFiltradas.length === 0 && (
                   <tr>
-                    <td colSpan={10} className="py-8 text-center text-gray-400">
+                    <td colSpan={modoServicos ? 11 : 10} className="py-8 text-center text-gray-400">
                       {haFiltroAtivo(filtros)
                         ? "Nenhum lançamento para os filtros aplicados."
                         : "Nenhum lançamento nessa visão."}
@@ -830,7 +936,7 @@ export default function FaturamentoHortolandiaPageClient({
                     <td className="py-2 px-3 text-right">
                       {existeLiquidoConhecido ? formatarMoeda(totalLiquidoFiltrado) : "—"}
                     </td>
-                    <td className="py-2 px-3" colSpan={3} />
+                    <td className="py-2 px-3" colSpan={modoServicos ? 4 : 3} />
                   </tr>
                 </tfoot>
               )}
@@ -847,6 +953,7 @@ export default function FaturamentoHortolandiaPageClient({
                   <th className="py-2 px-3">Descrição Pagamento</th>
                   <th className="py-2 px-3 text-right">Valor</th>
                   <th className="py-2 px-3">Responsável</th>
+                  {modoServicos && <th className="py-2 px-3">Serviço</th>}
                 </tr>
               </thead>
               <tbody>
@@ -860,11 +967,12 @@ export default function FaturamentoHortolandiaPageClient({
                     <td className="py-2 px-3 font-medium text-gray-900">{s.descricao}</td>
                     <td className="py-2 px-3 text-right font-medium text-[#991B1B]">{formatarMoeda(s.valor)}</td>
                     <td className="py-2 px-3 text-gray-600">{s.responsavel}</td>
+                    {modoServicos && <td className="py-2 px-3">{celulaServico(s.servicoId)}</td>}
                   </tr>
                 ))}
                 {saidasFiltradas.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center text-gray-400">
+                    <td colSpan={modoServicos ? 5 : 4} className="py-8 text-center text-gray-400">
                       {haFiltroAtivo(filtros) ? "Nenhuma saída para os filtros aplicados." : "Nenhuma saída lançada ainda."}
                     </td>
                   </tr>
@@ -879,7 +987,7 @@ export default function FaturamentoHortolandiaPageClient({
                     <td className="py-2 px-3 text-right">
                       {formatarMoeda(saidasFiltradas.reduce((soma, s) => soma + s.valor, 0))}
                     </td>
-                    <td className="py-2 px-3" />
+                    <td className="py-2 px-3" colSpan={modoServicos ? 2 : 1} />
                   </tr>
                 </tfoot>
               )}
@@ -894,6 +1002,7 @@ export default function FaturamentoHortolandiaPageClient({
           unidadeId={unidadeId}
           usaUnidadeFaturamento={usaUnidadeFaturamento}
           unidadeFaturamentoPadrao={aba === "a_definir" ? "" : aba}
+          servicos={modoServicos ? servicos : undefined}
           conta={contaAberta === "novo" ? null : contaAberta}
           onClose={() => setContaAberta(null)}
           onSalva={handleSalva}
@@ -907,11 +1016,27 @@ export default function FaturamentoHortolandiaPageClient({
           unidadeId={unidadeId}
           usaUnidadeFaturamento={usaUnidadeFaturamento}
           unidadeFaturamentoPadrao={aba === "a_definir" ? "" : aba}
+          servicos={modoServicos ? servicos : undefined}
           conta={contaPagarAberta === "novo" ? null : contaPagarAberta}
           onClose={() => setContaPagarAberta(null)}
           onSalva={handleSalvaSaida}
           onExcluida={handleExcluidaSaida}
         />
+      )}
+
+      {servicoAberto && (
+        <ModalServicoEsp
+          servico={servicoAberto === "novo" ? null : servicoAberto}
+          tipos={tipos}
+          temEntradas={servicoAberto !== "novo" && rowsTodas.some((r) => r.servicoId === servicoAberto.id)}
+          onClose={() => setServicoAberto(null)}
+          onSalvo={handleServicoSalvo}
+          onExcluido={handleServicoExcluido}
+        />
+      )}
+
+      {tiposAbertos && (
+        <ModalTiposServicoEsp tipos={tipos} usoPorTipo={usoPorTipo} onClose={() => setTiposAbertos(false)} onMudou={setTipos} />
       )}
     </div>
   );

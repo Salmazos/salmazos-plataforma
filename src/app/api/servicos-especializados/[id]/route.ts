@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { checarAcessoServicosEspecializados, checarClienteAtivo } from "@/lib/servicosEspecializadosAuth";
+import { checarAcessoServicosEspecializados, checarClienteAtivo, checarServicoDoLancamento } from "@/lib/servicosEspecializadosAuth";
 import { TABELA_SE_RECEBER } from "@/lib/servicosEspecializados";
 import { parseBody, servicosEspContaReceberUpdateSchema } from "@/lib/schemas";
 import { registrarAuditoria, resolverNomeUsuario } from "@/lib/audit";
@@ -24,13 +24,22 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
   const svc = createServiceClient();
-  const { data: atual } = await svc.from(TABELA_SE_RECEBER).select("cliente_id").eq("id", id).maybeSingle();
+  const { data: atual } = await svc.from(TABELA_SE_RECEBER).select("cliente_id, servico_id").eq("id", id).maybeSingle();
   if (!atual) return NextResponse.json({ error: "Lançamento não encontrado." }, { status: 404 });
   // Só valida quando o cliente muda: lançamento de um cliente que ficou inativo depois ainda precisa poder ser baixado.
   if (parsed.data.cliente_id && parsed.data.cliente_id !== atual.cliente_id) {
     const clienteInvalido = await checarClienteAtivo(parsed.data.cliente_id);
     if (clienteInvalido) return clienteInvalido;
   }
+  // Lançamento antigo sem serviço (servico_id nulo) só salva depois de escolher um — vale para qualquer edição, inclusive baixar (marcar pago).
+  const servicoInvalido = await checarServicoDoLancamento({
+    servicoIdAtual: atual.servico_id ?? null,
+    servicoIdNovo: parsed.data.servico_id,
+    comCliente: true,
+    clienteIdAtual: atual.cliente_id,
+    clienteIdNovo: parsed.data.cliente_id,
+  });
+  if (servicoInvalido) return servicoInvalido;
 
   const { data, error } = await svc
     .from(TABELA_SE_RECEBER)

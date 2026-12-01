@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { checarAcessoServicosEspecializados, checarClienteAtivo } from "@/lib/servicosEspecializadosAuth";
+import { checarAcessoServicosEspecializados, checarClienteAtivo, checarServicoDoLancamento } from "@/lib/servicosEspecializadosAuth";
 import { TABELA_SE_RECEBER } from "@/lib/servicosEspecializados";
 import { parseBody, servicosEspContaReceberCreateSchema } from "@/lib/schemas";
 import { registrarAuditoria, resolverNomeUsuario } from "@/lib/audit";
@@ -38,6 +38,13 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error }, { status: 400 });
   const clienteInvalido = await checarClienteAtivo(parsed.data.cliente_id);
   if (clienteInvalido) return clienteInvalido;
+  const servicoInvalido = await checarServicoDoLancamento({
+    servicoIdAtual: null,
+    servicoIdNovo: parsed.data.servico_id,
+    comCliente: true,
+    clienteIdNovo: parsed.data.cliente_id,
+  });
+  if (servicoInvalido) return servicoInvalido;
 
   const svc = createServiceClient();
   const { data, error } = await svc
@@ -53,7 +60,7 @@ export async function POST(request: NextRequest) {
     acao: "conta_receber_servicos_esp_criada",
     entidade: TABELA_SE_RECEBER,
     entidade_id: data.id,
-    detalhes: { cliente_id: data.cliente_id, valor: data.valor, data_vencimento: data.data_vencimento },
+    detalhes: { cliente_id: data.cliente_id, servico_id: data.servico_id, valor: data.valor, data_vencimento: data.data_vencimento },
   });
 
   return NextResponse.json({ data });

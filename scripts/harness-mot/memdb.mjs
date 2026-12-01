@@ -25,6 +25,7 @@ const RELACOES = {
   // Faturamento Unidades e Serviços Especializados (scripts/verificar-servicos-especializados.mts): o recebimento traz o nome do cliente.
   contas_receber_hortolandia: { clientes: { alvo: "clientes", local: "cliente_id" } },
   servicos_esp_contas_receber: { clientes: { alvo: "clientes", local: "cliente_id" } },
+  servicos_esp_servicos: { clientes: { alvo: "clientes", local: "cliente_id" } },
 };
 
 export function criarDb(seed = {}) {

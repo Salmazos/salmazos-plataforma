@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { checarAcessoServicosEspecializados } from "@/lib/servicosEspecializadosAuth";
+import { checarAcessoServicosEspecializados, checarServicoDoLancamento } from "@/lib/servicosEspecializadosAuth";
 import { TABELA_SE_PAGAR } from "@/lib/servicosEspecializados";
 import { parseBody, servicosEspContaPagarUpdateSchema } from "@/lib/schemas";
 import { registrarAuditoria, resolverNomeUsuario } from "@/lib/audit";
@@ -24,8 +24,15 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   if (!parsed.success) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
   const svc = createServiceClient();
-  const { data: atual } = await svc.from(TABELA_SE_PAGAR).select("id").eq("id", id).maybeSingle();
+  const { data: atual } = await svc.from(TABELA_SE_PAGAR).select("id, servico_id").eq("id", id).maybeSingle();
   if (!atual) return NextResponse.json({ error: "Lançamento não encontrado." }, { status: 404 });
+  // Saída antiga sem serviço (servico_id nulo) só salva depois de escolher um.
+  const servicoInvalido = await checarServicoDoLancamento({
+    servicoIdAtual: atual.servico_id ?? null,
+    servicoIdNovo: parsed.data.servico_id,
+    comCliente: false,
+  });
+  if (servicoInvalido) return servicoInvalido;
 
   const { data, error } = await svc
     .from(TABELA_SE_PAGAR)

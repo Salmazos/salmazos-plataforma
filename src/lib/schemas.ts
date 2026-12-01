@@ -1791,11 +1791,40 @@ export const contaPagarHortolandiaUpdateSchema = contaPagarHortolandiaBase.parti
 
 // ── Serviços Especializados — mesmos campos do Faturamento Unidades, sem unidade_id nem unidade_faturamento (a empresa não é
 // uma unidade; o que vier a mais no corpo é descartado pelo zod).
-export const servicosEspContaReceberCreateSchema = contaReceberHortolandiaBase.omit({ unidade_faturamento: true });
-export const servicosEspContaReceberUpdateSchema = contaReceberHortolandiaUpdateSchema.omit({ unidade_faturamento: true });
-export const servicosEspContaPagarCreateSchema = contaPagarHortolandiaBase.omit({ unidade_faturamento: true });
+// DECISÃO DO ÖLVER: lançamento NOVO exige o serviço (servico_id). Na edição o campo é opcional (omitido = não muda), mas a rota
+// recusa salvar um lançamento antigo que continue sem serviço (ver servicosEspecializadosAuth.checarServicoDoLancamento).
+const servicoIdSchema = z.string().uuid("Serviço inválido");
+export const servicosEspContaReceberCreateSchema = contaReceberHortolandiaBase
+  .omit({ unidade_faturamento: true })
+  .extend({ servico_id: z.string({ error: "Serviço é obrigatório" }).uuid("Serviço é obrigatório") });
+export const servicosEspContaReceberUpdateSchema = contaReceberHortolandiaUpdateSchema
+  .omit({ unidade_faturamento: true })
+  .extend({ servico_id: servicoIdSchema.optional() });
+export const servicosEspContaPagarCreateSchema = contaPagarHortolandiaBase
+  .omit({ unidade_faturamento: true })
+  .extend({ servico_id: z.string({ error: "Serviço é obrigatório" }).uuid("Serviço é obrigatório") });
 export const servicosEspContaPagarUpdateSchema = servicosEspContaPagarCreateSchema.partial();
 export const servicosEspImpostoSchema = faturamentoHortolandiaImpostoSchema.omit({ unidade_id: true });
+
+// ── Serviços Especializados — tipos de serviço e serviços/orçamentos.
+export const servicosEspTipoCreateSchema = z.object({
+  nome: z.string().trim().min(1, "Nome é obrigatório").max(60, "Nome muito longo"),
+});
+export const servicosEspTipoUpdateSchema = z.object({
+  nome: z.string().trim().min(1, "Nome é obrigatório").max(60, "Nome muito longo").optional(),
+  ativo: z.boolean().optional(),
+});
+
+const servicosEspServicoBase = z.object({
+  nome: z.string().trim().min(1, "Nome é obrigatório").max(120, "Nome muito longo"),
+  tipo_id: z.string({ error: "Tipo é obrigatório" }).uuid("Tipo é obrigatório"),
+  cliente_id: z.string({ error: "Cliente é obrigatório" }).uuid("Cliente é obrigatório"),
+  valor_orcado: coerceNumber.refine((v) => v > 0, "Valor orçado deve ser maior que zero"),
+  observacoes: z.string().trim().optional().nullable(),
+  situacao: z.enum(["em_andamento", "concluido", "cancelado"]),
+});
+export const servicosEspServicoCreateSchema = servicosEspServicoBase.extend({ situacao: servicosEspServicoBase.shape.situacao.optional() });
+export const servicosEspServicoUpdateSchema = servicosEspServicoBase.partial();
 
 export const rescisaoAvisoPlataformaCreateSchema = z.object({
   usuario_id: z.string().uuid(),

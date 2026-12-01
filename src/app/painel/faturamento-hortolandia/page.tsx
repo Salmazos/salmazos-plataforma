@@ -12,6 +12,9 @@ import {
   TABELA_SE_IMPOSTOS,
   TABELA_SE_PAGAR,
   TABELA_SE_RECEBER,
+  TABELA_SE_SERVICOS,
+  TABELA_SE_TIPOS,
+  paraServicoRow,
 } from "@/lib/servicosEspecializados";
 import SemAcessoPainel from "@/components/SemAcessoPainel";
 import SeletorUnidade from "@/components/SeletorUnidade";
@@ -45,6 +48,7 @@ function paraContaReceber(r: any): ContaReceberRow {
     observacoes: r.observacoes,
     impostoPercentualManual: r.imposto_percentual_manual,
     unidadeFaturamento: r.unidade_faturamento ?? null,
+    servicoId: r.servico_id ?? null,
   };
 }
 
@@ -56,6 +60,7 @@ function paraContaPagar(s: any): ContaPagarRow {
     valor: s.valor,
     responsavel: s.responsavel,
     unidadeFaturamento: s.unidade_faturamento ?? null,
+    servicoId: s.servico_id ?? null,
   };
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -106,6 +111,13 @@ export default async function FaturamentoHortolandiaPage({
       svc.from(TABELA_SE_IMPOSTOS).select("ano, mes, percentual"),
     ]);
     // Falha de leitura (inclusive tabela ainda não criada) não pode parecer "sem lançamentos".
+    // Serviços e tipos vêm à parte: se a tabela ainda não existir (migration pendente), a tela segue como antes, só com um aviso.
+    const [servicos, tipos] = await Promise.all([
+      svc.from(TABELA_SE_SERVICOS).select("*, clientes(id, nome)").order("criado_em", { ascending: false }),
+      svc.from(TABELA_SE_TIPOS).select("id, nome, ativo").order("nome", { ascending: true }),
+    ]);
+    const servicosIndisponivel = Boolean(servicos.error ?? tipos.error);
+    if (servicosIndisponivel) console.error("[servicos-especializados] Serviços indisponíveis:", (servicos.error ?? tipos.error)?.message);
     const falha = receber.error ?? pagar.error ?? impostos.error;
     if (falha) {
       console.error("[servicos-especializados] Erro ao carregar o faturamento:", falha.message);
@@ -136,6 +148,9 @@ export default async function FaturamentoHortolandiaPage({
         mesInicial={mes}
         impostoInicial={impostosSE[`${ano}-${String(mes).padStart(2, "0")}`] ?? null}
         impostosPorMesInicial={impostosSE}
+        servicosIniciais={servicosIndisponivel ? undefined : (servicos.data ?? []).map(paraServicoRow)}
+        tiposIniciais={servicosIndisponivel ? undefined : (tipos.data ?? [])}
+        servicosIndisponivel={servicosIndisponivel}
       />
     );
   }
