@@ -587,10 +587,10 @@ await ok("página: a empresa recebe serviços e tipos; as unidades não recebem 
   }
 });
 
-await ok("migration dos serviços: NÃO APLICADA, só aditiva, servico_id nulo, 2 tipos iniciais, RLS sem policy e sem anon/authenticated", () => {
+await ok("migration dos serviços: APLICADA em 01/12/2026, só aditiva, servico_id nulo, 2 tipos iniciais, RLS sem policy e sem anon/authenticated", () => {
   const sql = readFileSync(new URL("../supabase/migration_servicos_especializados_servicos.sql", import.meta.url), "utf8");
   const codigo = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n").toLowerCase();
-  assert.match(sql.split("\n").slice(0, 3).join("\n"), /NÃO APLICADA/);
+  assert.match(sql.split("\n").slice(0, 3).join("\n"), /APLICADA em 01\/12\/2026/);
   for (const t of NOVAS_SERV) {
     assert.ok(codigo.includes(`create table if not exists public.${t}`), t);
     assert.ok(codigo.includes(`alter table public.${t} enable row level security`), t);

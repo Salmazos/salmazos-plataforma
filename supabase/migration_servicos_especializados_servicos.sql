@@ -1,5 +1,5 @@
 -- Serviços Especializados: controle por SERVIÇO/ORÇAMENTO (lucro por serviço).
--- NÃO APLICADA. Quem aplica é o revisor, depois do "pode aplicar" do Ölver.
+-- APLICADA em 01/12/2026 pelo revisor.
 --
 -- Estado real conferido por SELECT em 01/12/2026 (antes de escrever): servicos_esp_contas_receber com 0 linhas,
 -- servicos_esp_contas_pagar com 6 linhas, servicos_esp_impostos_mensais com 2; nenhuma das duas tabelas de lançamento tem servico_id.
