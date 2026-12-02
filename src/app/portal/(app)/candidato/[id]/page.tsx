@@ -5,6 +5,7 @@ import PortalAvaliacaoBtn from "@/components/PortalAvaliacaoBtn";
 import MatchScoreBadge from "@/components/MatchScoreBadge";
 import { BotaoCurriculo } from "@/components/BotaoCurriculo";
 import { dataEntrevistaParaCliente } from "@/lib/horaEntrevista";
+import { carregarEntrevistaParaCliente } from "@/lib/entrevistaPortal";
 import type { MatchDetalhes } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -90,6 +91,9 @@ export default async function PortalCandidatoPage({ params }: Props) {
       matchDetalhes = (matchRow as any).match_detalhes ?? null;
     }
   }
+
+  // Entrevista estruturada: só as respostas marcadas como visíveis ao cliente e o resumo gerado só com elas.
+  const entrevista = c?.id ? await carregarEntrevistaParaCliente(service, c.id) : null;
 
   // Fetch vaga details for admission form
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -229,6 +233,37 @@ export default async function PortalCandidatoPage({ params }: Props) {
           {c.idade && <InfoItem label="Idade" value={`${c.idade} anos`} />}
         </dl>
       </div>
+
+      {/* Entrevista estruturada */}
+      {entrevista && (
+        <div className="bg-white rounded-2xl p-6 mb-6 shadow-sm">
+          <div className="flex items-center justify-between mb-3 gap-2 flex-wrap">
+            <p className="section-title !mb-0">Entrevista com a Salmazos</p>
+            <div className="flex items-center gap-2">
+              {entrevista.fumante && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: "#f3f4f6", color: "#374151" }}>
+                  Fumante
+                </span>
+              )}
+              {entrevista.resumo && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: "#f3f0ff", color: "#6b46c1" }}>
+                  Resumo gerado por IA
+                </span>
+              )}
+            </div>
+          </div>
+          {entrevista.resumo && (
+            <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap mb-4">{entrevista.resumo}</p>
+          )}
+          {entrevista.respostas.length > 0 && (
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+              {entrevista.respostas.map((r) => (
+                <InfoItem key={r.pergunta} label={r.pergunta} value={r.resposta} />
+              ))}
+            </dl>
+          )}
+        </div>
+      )}
 
       {/* Habilidades */}
       {c.habilidades?.length > 0 && (
