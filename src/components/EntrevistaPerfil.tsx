@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { formatarResposta, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
 import EntrevistaCampos, { SeloVisibilidade, corpoPatch, valoresIniciais, valoresExperienciasIniciais, type ValoresEntrevista, type ValoresExperiencias } from "@/components/EntrevistaCampos";
+import CopiarRelatorio from "@/components/CopiarRelatorio";
 import EntrevistaExperiencias, { ExperienciasLeitura, adicionarExperiencia, removerExperiencia } from "@/components/EntrevistaExperiencias";
 
 interface EntrevistaPerfilItem {
@@ -51,7 +52,7 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
       const res = await fetch(`/api/entrevistas/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpoPatch(valores, valoresExp)) });
       const json = await res.json();
       if (!res.ok) { setErro(json.error ?? "Não foi possível salvar."); return; }
-      if (json.resumo_ok === false) setAviso("Respostas salvas, mas o resumo não pôde ser gerado agora. Use \"Gerar resumo\".");
+      if (json.resumo_ok === false) setAviso("Respostas salvas, mas o relatório não pôde ser gerado agora. Use \"Gerar relatório\".");
       setEditando(null);
       await carregar();
     } finally { setOcupado(false); }
@@ -73,7 +74,7 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
     try {
       const r = await removerExperiencia(item.id, xid);
       if ("erro" in r) { setErro(r.erro); return; }
-      if (r.resumoOk === false) setAviso("Experiência removida, mas o resumo não pôde ser refeito agora. Use \"Gerar resumo\".");
+      if (r.resumoOk === false) setAviso("Experiência removida, mas o relatório não pôde ser refeito agora. Use \"Gerar relatório\".");
       setValoresExp(({ [xid]: _fora, ...resto }) => resto);
       await carregar();
     } finally { setOcupado(false); }
@@ -84,7 +85,7 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
     try {
       const res = await fetch(`/api/entrevistas/${item.id}/finalizar`, { method: "POST" });
       const json = await res.json();
-      if (res.ok && json.resumo_ok === false) setAviso("Não foi possível gerar o resumo agora.");
+      if (res.ok && json.resumo_ok === false) setAviso("Não foi possível gerar o relatório agora.");
       await carregar();
     } finally { setOcupado(false); }
   };
@@ -116,13 +117,19 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
           {e.status === "finalizada" && (
             e.resumo_ia ? (
               <div style={{ background: "#F5F3FF", borderRadius: 10, padding: "10px 14px", fontSize: 13, color: "#374151", lineHeight: 1.55, marginBottom: 12 }}>
-                <p style={{ fontSize: 10, fontWeight: 700, color: "#6B46C1", margin: "0 0 4px" }}>RESUMO · GERADO POR IA (só com as respostas visíveis ao cliente)</p>
-                {e.resumo_ia}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, margin: "0 0 6px", flexWrap: "wrap" }}>
+                  <p style={{ fontSize: 10, fontWeight: 700, color: "#6B46C1", margin: 0 }}>RELATÓRIO DA ENTREVISTA (só com os dados visíveis ao cliente)</p>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
+                    <CopiarRelatorio texto={e.resumo_ia} />
+                    <button type="button" disabled={ocupado} onClick={() => gerarResumo(e)} style={{ border: "none", background: "none", color: "#1D6FA4", cursor: "pointer", textDecoration: "underline", fontSize: 12 }}>Gerar relatório de novo</button>
+                  </span>
+                </div>
+                <div style={{ whiteSpace: "pre-line" }}>{e.resumo_ia}</div>
               </div>
             ) : (
               <p style={{ fontSize: 12, color: "#6B7280", marginBottom: 12 }}>
-                Sem resumo.{" "}
-                <button type="button" disabled={ocupado} onClick={() => gerarResumo(e)} style={{ border: "none", background: "none", color: "#1D6FA4", cursor: "pointer", textDecoration: "underline", fontSize: 12 }}>Gerar resumo</button>
+                Sem relatório.{" "}
+                <button type="button" disabled={ocupado} onClick={() => gerarResumo(e)} style={{ border: "none", background: "none", color: "#1D6FA4", cursor: "pointer", textDecoration: "underline", fontSize: 12 }}>Gerar relatório</button>
               </p>
             )
           )}
@@ -141,7 +148,7 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
               <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
                 <button type="button" onClick={() => setEditando(null)} style={{ border: "1px solid #E5E7EB", background: "#fff", borderRadius: 8, padding: "7px 16px", fontSize: 13, cursor: "pointer" }}>Cancelar</button>
                 <button type="button" disabled={ocupado} onClick={() => salvar(e)} style={{ border: "none", background: "#FFB800", borderRadius: 8, padding: "7px 18px", fontSize: 13, fontWeight: 700, cursor: "pointer", opacity: ocupado ? 0.5 : 1 }}>
-                  {ocupado ? "Salvando…" : "Salvar e refazer resumo"}
+                  {ocupado ? "Salvando…" : "Salvar e refazer relatório"}
                 </button>
               </div>
             </>

@@ -7,10 +7,10 @@ import {
   mensagemExperienciasIncompletas,
   ordenarExperiencias,
   textoRespostaNormalizado,
-  type CampoExperiencia,
   type RespostaEntrevista,
 } from "@/lib/entrevistaEstruturada";
 import { COLUNAS_RESPOSTA, carregarEntrevista, carregarExperiencias } from "@/lib/entrevistaDados";
+import { fimAntesDoInicio, interpretarPeriodo, type PeriodoData } from "@/lib/entrevistaPeriodo";
 import { abrirEntrevista } from "@/lib/entrevistaAcesso";
 import { regenerarResumoEntrevista } from "@/lib/entrevistaResumo";
 
@@ -55,19 +55,38 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     if (!parsed.data.experiencias.every((x) => expPorId.has(x.id))) {
       return NextResponse.json({ error: "Experiência não pertence a esta entrevista." }, { status: 400 });
     }
-    const mudancasExp: { id: string; posicao: number; campos: CampoExperiencia[]; valores: Partial<Record<CampoExperiencia, string | null>> }[] = [];
+    const mudancasExp: { id: string; posicao: number; campos: string[]; valores: Record<string, string | boolean | null> }[] = [];
     for (const nova of parsed.data.experiencias) {
       const { atual, posicao } = expPorId.get(nova.id)!;
-      const valores: Partial<Record<CampoExperiencia, string | null>> = {};
+      const valores: Record<string, string | boolean | null> = {};
       for (const campo of CAMPOS_EXPERIENCIA) {
         if (nova[campo] === undefined) continue;
         const novo = textoRespostaNormalizado(nova[campo]);
         if (novo !== textoRespostaNormalizado(atual[campo])) valores[campo] = novo;
       }
-      const campos = Object.keys(valores) as CampoExperiencia[];
+      // Período (opcional): "dd/mm/aaaa" ou "mm/aaaa"; só mês grava o dia 1 e marca *_so_mes. Vazio limpa (fim vazio = "até o momento").
+      let inicio: PeriodoData | null = atual.inicio ? { iso: atual.inicio.slice(0, 10), soMes: atual.inicio_so_mes === true } : null;
+      let fim: PeriodoData | null = atual.fim ? { iso: atual.fim.slice(0, 10), soMes: atual.fim_so_mes === true } : null;
+      for (const campo of ["inicio", "fim"] as const) {
+        if (nova[campo] === undefined) continue;
+        const lido = interpretarPeriodo(nova[campo]);
+        if (!lido.ok) {
+          return NextResponse.json({ error: `Experiência ${posicao}: ${campo === "inicio" ? "início" : "fim"} inválido. Use dd/mm/aaaa ou mm/aaaa.` }, { status: 400 });
+        }
+        const vigente = campo === "inicio" ? inicio : fim;
+        if ((lido.valor?.iso ?? null) === (vigente?.iso ?? null) && (lido.valor?.soMes ?? false) === (vigente?.soMes ?? false)) continue;
+        valores[campo] = lido.valor?.iso ?? null;
+        valores[`${campo}_so_mes`] = lido.valor?.soMes ?? false;
+        if (campo === "inicio") inicio = lido.valor;
+        else fim = lido.valor;
+      }
+      const campos = [...CAMPOS_EXPERIENCIA.filter((c) => c in valores), ...(["inicio", "fim"] as const).filter((c) => c in valores)];
       if (campos.length === 0) continue;
+      if (inicio && fim && fimAntesDoInicio(inicio, fim)) {
+        return NextResponse.json({ error: `Experiência ${posicao}: a data de fim é anterior à de início.` }, { status: 400 });
+      }
       // Depois de finalizada, a experiência editada não pode ficar com resposta e sem empresa ou cargo (o cliente já a enxerga).
-      if (entrevista.status === "finalizada" && experienciaIncompleta({ ...atual, ...valores })) {
+      if (entrevista.status === "finalizada" && experienciaIncompleta({ ...atual, ...(valores as Record<string, string | null>) })) {
         return NextResponse.json({ error: mensagemExperienciasIncompletas([posicao]) }, { status: 400 });
       }
       mudancasExp.push({ id: nova.id, posicao, campos, valores });

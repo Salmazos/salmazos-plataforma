@@ -1,5 +1,6 @@
 "use client";
 
+import { formatarData } from "@/lib/entrevistaPeriodo";
 import { CAMPOS_EXPERIENCIA, type CampoExperiencia, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
 
 export type ValorResposta = { sim: boolean | null; texto: string };
@@ -9,11 +10,12 @@ export function valoresIniciais(respostas: RespostaEntrevista[]): ValoresEntrevi
   return Object.fromEntries(respostas.map((r) => [r.id, { sim: r.resposta_sim_nao, texto: r.resposta_texto ?? "" }]));
 }
 
-export type ValoresExperiencia = Record<CampoExperiencia, string>;
+// Início e fim ficam como o analista digita ("dd/mm/aaaa" ou "mm/aaaa"); o servidor interpreta.
+export type ValoresExperiencia = Record<CampoExperiencia, string> & { inicio: string; fim: string };
 export type ValoresExperiencias = Record<string, ValoresExperiencia>;
 
 export function valoresExperienciasIniciais(experiencias: ExperienciaEntrevista[]): ValoresExperiencias {
-  return Object.fromEntries(experiencias.map((x) => [x.id, Object.fromEntries(CAMPOS_EXPERIENCIA.map((c) => [c, x[c] ?? ""])) as ValoresExperiencia]));
+  return Object.fromEntries(experiencias.map((x) => [x.id, { ...(Object.fromEntries(CAMPOS_EXPERIENCIA.map((c) => [c, x[c] ?? ""])) as Record<CampoExperiencia, string>), inicio: formatarData(x.inicio, x.inicio_so_mes), fim: formatarData(x.fim, x.fim_so_mes) }]));
 }
 
 // Corpo do PATCH: respostas e, quando informadas, as experiências (editadas por id; remover é a rota DELETE).
@@ -21,7 +23,7 @@ export function corpoPatch(valores: ValoresEntrevista, valoresExp?: ValoresExper
   return {
     respostas: Object.entries(valores).map(([id, v]) => ({ id, resposta_sim_nao: v.sim, resposta_texto: v.texto.trim() ? v.texto : null })),
     ...(valoresExp
-      ? { experiencias: Object.entries(valoresExp).map(([id, v]) => ({ id, ...Object.fromEntries(CAMPOS_EXPERIENCIA.map((c) => [c, v[c].trim() ? v[c] : null])) })) }
+      ? { experiencias: Object.entries(valoresExp).map(([id, v]) => ({ id, ...Object.fromEntries(CAMPOS_EXPERIENCIA.map((c) => [c, v[c].trim() ? v[c] : null])), inicio: v.inicio.trim() || null, fim: v.fim.trim() || null })) }
       : {}),
   };
 }

@@ -7,6 +7,7 @@ import { BotaoCurriculo } from "@/components/BotaoCurriculo";
 import { dataEntrevistaParaCliente } from "@/lib/horaEntrevista";
 import { carregarEntrevistaParaCliente } from "@/lib/entrevistaPortal";
 import { CAMPOS_EXPERIENCIA, ROTULO_CAMPO_EXPERIENCIA } from "@/lib/entrevistaEstruturada";
+import { formatarData } from "@/lib/entrevistaPeriodo";
 import type { MatchDetalhes } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -251,13 +252,16 @@ export default async function PortalCandidatoPage({ params }: Props) {
               )}
               {entrevista.resumo && (
                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: "#f3f0ff", color: "#6b46c1" }}>
-                  Resumo gerado por IA
+                  Gerado com apoio de IA
                 </span>
               )}
             </div>
           </div>
           {entrevista.resumo && (
-            <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap mb-4">{entrevista.resumo}</p>
+            <div className="mb-4">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Relatório da entrevista</p>
+              <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">{entrevista.resumo}</p>
+            </div>
           )}
           {entrevista.respostas.length > 0 && (
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
@@ -276,6 +280,12 @@ export default async function PortalCandidatoPage({ params }: Props) {
                       {CAMPOS_EXPERIENCIA.filter((c) => x[c] != null).map((c) => (
                         <InfoItem key={c} label={ROTULO_CAMPO_EXPERIENCIA[c]} value={x[c] as string} />
                       ))}
+                      {x.inicio && (
+                        <InfoItem
+                          label={ROTULO_CAMPO_EXPERIENCIA.periodo}
+                          value={`${formatarData(x.inicio, x.inicio_so_mes)} a ${x.fim ? formatarData(x.fim, x.fim_so_mes) : "até o momento"}`}
+                        />
+                      )}
                     </dl>
                   </div>
                 ))}

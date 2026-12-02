@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fundoDeFormulario } from "@/lib/fundoDaJanela";
 import { TEXTO_CIENTE_CANDIDATO, contarSemResposta, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
 import EntrevistaCampos, { corpoPatch, valoresIniciais, valoresExperienciasIniciais, type ValoresEntrevista, type ValoresExperiencias } from "@/components/EntrevistaCampos";
+import CopiarRelatorio from "@/components/CopiarRelatorio";
 import EntrevistaExperiencias, { adicionarExperiencia, removerExperiencia, valorVazioExperiencia } from "@/components/EntrevistaExperiencias";
 
 interface EntrevistaApi {
@@ -188,16 +189,19 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
             <p style={{ ...rotulo, marginBottom: 6 }}>Entrevista finalizada</p>
             {entrevista.resumo_ia ? (
               <div style={{ background: "#F5F3FF", borderRadius: 10, padding: "12px 14px", fontSize: 13, color: "#374151", lineHeight: 1.55 }}>
-                <p style={{ fontSize: 10, fontWeight: 700, color: "#6B46C1", margin: "0 0 4px" }}>RESUMO · GERADO POR IA</p>
-                {entrevista.resumo_ia}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, margin: "0 0 6px", flexWrap: "wrap" }}>
+                  <p style={{ fontSize: 10, fontWeight: 700, color: "#6B46C1", margin: 0 }}>RELATÓRIO DA ENTREVISTA</p>
+                  <CopiarRelatorio texto={entrevista.resumo_ia} />
+                </div>
+                <div style={{ whiteSpace: "pre-line" }}>{entrevista.resumo_ia}</div>
               </div>
             ) : (
               <p style={{ fontSize: 13, color: "#6B7280" }}>
-                {resumoFalhou ? "Não foi possível gerar o resumo agora." : "Sem respostas visíveis ao cliente para resumir."}
+                {resumoFalhou ? "Não foi possível gerar o relatório agora." : "Sem respostas visíveis ao cliente para o relatório."}
               </p>
             )}
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
-              {resumoFalhou && <button onClick={gerarResumo} disabled={ocupado} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Gerar resumo de novo</button>}
+              {resumoFalhou && <button onClick={gerarResumo} disabled={ocupado} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Gerar relatório de novo</button>}
               <button onClick={onClose} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#FFB800", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>Fechar</button>
             </div>
           </>
@@ -208,7 +212,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
               <button onClick={fechar} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Continuar depois</button>
               <button onClick={finalizar} disabled={ocupado} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#FFB800", fontSize: 13, fontWeight: 700, cursor: "pointer", opacity: ocupado ? 0.5 : 1 }}>
-                {ocupado ? "Finalizando…" : "Finalizar e gerar resumo"}
+                {ocupado ? "Finalizando…" : "Finalizar e gerar relatório"}
               </button>
             </div>
           </>

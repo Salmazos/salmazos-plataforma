@@ -1,85 +1,55 @@
 import { createServiceClient } from "@/lib/supabase/server";
 import { carregarExperiencias } from "@/lib/entrevistaDados";
-import {
-  SISTEMA_RESUMO,
-  candidatoFumante,
-  garantirFumanteNoResumo,
-  linhasExperienciasParaResumo,
-  linhasParaResumo,
-  montarPromptResumo,
-  regraViolada,
-  type RespostaEntrevista,
-} from "@/lib/entrevistaEstruturada";
+import { experienciasVisiveisComId, filtrarVisiveisAoCliente, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
+import { itensParaMelhoria, montarRelatorio, temConteudoParaRelatorio } from "@/lib/entrevistaRelatorio";
+import { melhorarTextos } from "@/lib/entrevistaRelatorioIa";
 
 type ServiceClient = ReturnType<typeof createServiceClient>;
-
-// Mesmo padrão e mesmo modelo das demais IAs da plataforma (sem serviço novo). Só recebe `linhas`, que já vêm filtradas
-// pelas perguntas visíveis ao cliente (e `experiencias`, pelo mapa de visibilidade dos campos): nem o nome do candidato nem as respostas internas chegam aqui.
-async function chamarIa(linhas: string[], experiencias: string[], reforco = false): Promise<string> {
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY ?? "",
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: "claude-haiku-4-5-20251001",
-      max_tokens: 600,
-      system: SISTEMA_RESUMO,
-      messages: [{ role: "user", content: montarPromptResumo(linhas, reforco, experiencias) }],
-    }),
-  });
-  const aiData = await response.json();
-  if (aiData.type === "error") throw new Error(aiData.error?.message ?? "Erro na IA");
-  return (aiData.content ?? [])
-    .map((i: { type: string; text?: string }) => i.text ?? "")
-    .join("")
-    .trim();
-}
 
 export interface ResultadoResumo {
   ok: boolean;
   resumo: string | null;
 }
 
-// Regenera o resumo a partir das respostas JÁ gravadas. Nunca deixa um resumo velho para trás: limpa antes de chamar a IA e só grava o
-// novo se passar na checagem de regras. Falha da IA não derruba o chamador (o analista gera de novo depois).
+// Monta o RELATÓRIO da entrevista (padrão Salmazos) e grava em resumo_ia (a coluna e o fluxo "gerar resumo" são os mesmos de antes; o botão
+// agora se chama "Gerar relatório"). O sistema monta o texto com os dados como digitados; a IA só reescreve atividades, e a falha dela não
+// impede nada (sai com os textos originais). Nunca deixa um relatório velho para trás: limpa antes de montar o novo.
+// Só dados já filtrados pela visibilidade chegam ao relatório e à IA; o log nunca leva conteúdo de resposta.
 export async function regenerarResumoEntrevista(entrevistaId: string, svc: ServiceClient = createServiceClient()): Promise<ResultadoResumo> {
   const { data: respostas } = await svc
     .from("entrevista_respostas")
     .select("id, entrevista_id, pergunta_id, ordem, chave, pergunta_texto, tipo_resposta, visivel_cliente, resposta_sim_nao, resposta_texto")
     .eq("entrevista_id", entrevistaId);
-  const lista = (respostas ?? []) as RespostaEntrevista[];
+  const visiveis = filtrarVisiveisAoCliente((respostas ?? []) as RespostaEntrevista[]);
 
   await svc.from("entrevistas_candidato").update({ resumo_ia: null, resumo_gerado_em: null }).eq("id", entrevistaId);
 
-  const linhas = linhasParaResumo(lista);
-  const experiencias = linhasExperienciasParaResumo(await carregarExperiencias(svc, entrevistaId));
-  if (linhas.length === 0 && experiencias.length === 0) return { ok: true, resumo: null };
-
   try {
-    // Barrado pela trava (recomendação, decisão de contratar, nota): UMA segunda tentativa com o prompt reforçado; se barrar de novo, fica sem
-    // resumo (o analista gera depois). O log leva só o NOME da regra, nunca o texto (pode ter dado do candidato).
-    let bruto = await chamarIa(linhas, experiencias);
-    let regra = bruto ? regraViolada(bruto) : "vazio";
-    if (regra) {
-      console.error("[entrevistaResumo] resumo barrado pela regra:", regra, "(tentativa 1)");
-      bruto = await chamarIa(linhas, experiencias, true);
-      regra = bruto ? regraViolada(bruto) : "vazio";
-      if (regra) {
-        console.error("[entrevistaResumo] resumo barrado pela regra:", regra, "(tentativa 2)");
-        return { ok: false, resumo: null };
-      }
-    }
-    const resumo = garantirFumanteNoResumo(bruto, candidatoFumante(lista));
-    await svc
-      .from("entrevistas_candidato")
-      .update({ resumo_ia: resumo, resumo_gerado_em: new Date().toISOString() })
-      .eq("id", entrevistaId);
-    return { ok: true, resumo };
-  } catch (err) {
-    console.error("[entrevistaResumo]", err);
+    const experiencias = experienciasVisiveisComId(await carregarExperiencias(svc, entrevistaId));
+    if (!temConteudoParaRelatorio(visiveis, experiencias)) return { ok: true, resumo: null };
+
+    // Nome do candidato e cargo da vaga entram só no texto montado pelo sistema; a IA nunca os recebe.
+    const { data: ent } = await svc.from("entrevistas_candidato").select("candidato_id, candidato_vaga_id").eq("id", entrevistaId).maybeSingle();
+    const { candidato_id, candidato_vaga_id } = (ent ?? {}) as { candidato_id?: string; candidato_vaga_id?: string };
+    const { data: cand } = candidato_id ? await svc.from("candidatos").select("nome_completo").eq("id", candidato_id).maybeSingle() : { data: null };
+    // ⚠️ FK explícita (ver CLAUDE.md, "Ambiguidade de FK").
+    const { data: cv } = candidato_vaga_id
+      ? await svc.from("candidatos_vagas").select("vagas!candidatos_vagas_vaga_id_fkey(titulo)").eq("id", candidato_vaga_id).maybeSingle()
+      : { data: null };
+    const cargoVaga = (cv as unknown as { vagas: { titulo: string | null } | null } | null)?.vagas?.titulo ?? null;
+
+    const melhorados = await melhorarTextos(itensParaMelhoria(visiveis, experiencias));
+    const texto = montarRelatorio({
+      nome: (cand as { nome_completo: string | null } | null)?.nome_completo ?? null,
+      cargoVaga,
+      respostas: visiveis,
+      experiencias,
+      melhorados,
+    });
+    await svc.from("entrevistas_candidato").update({ resumo_ia: texto, resumo_gerado_em: new Date().toISOString() }).eq("id", entrevistaId);
+    return { ok: true, resumo: texto };
+  } catch {
+    console.error("[entrevistaResumo] falha ao montar o relatório");
     return { ok: false, resumo: null };
   }
 }
