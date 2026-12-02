@@ -350,9 +350,9 @@ await ok("vercel.json: cron novo no mesmo horário do de Hortolândia, sem repet
   console.log(`   (total de crons: ${crons.length} de 40)`);
 });
 
-await ok("migration: marcada NÃO APLICADA, aditiva, com RLS ligada e sem acesso para anon/authenticated", () => {
+await ok("migration: marcada APLICADA em 02/12/2026, aditiva, com RLS ligada e sem acesso para anon/authenticated", () => {
   const sql = readFileSync("supabase/migration_servicos_esp_aviso_atraso.sql", "utf8");
-  assert.match(sql.split("\n").slice(0, 3).join("\n"), /NÃO APLICADA/);
+  assert.match(sql.split("\n").slice(0, 3).join("\n"), /^-- APLICADA em 02\/12\/2026 pelo revisor\.$/m);
   const ativo = sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
   assert.match(ativo, /alter table public\.notificacoes_analista\s+add column if not exists servicos_esp_conta_receber_id/i);
   assert.match(ativo, /create table if not exists public\.servicos_esp_popup_vistos/i);

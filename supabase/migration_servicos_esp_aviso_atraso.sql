@@ -1,5 +1,6 @@
 -- Aviso de entrada vencida (sino + popup) da Serviços Especializados — Etapa 2 de 2.
--- NÃO APLICADA. Quem aplica é o revisor (o Ölver pelo Claude de revisão). Enquanto não for aplicada, nada quebra:
+-- APLICADA em 02/12/2026 pelo revisor.
+-- (Antes de ser aplicada, nada quebrava:)
 --   * o cron tenta gravar o sino, a gravação falha (coluna inexistente), o aviso NÃO é carimbado e tenta de novo na próxima execução;
 --   * o popup devolve lista vazia (a tabela de vistos não existe).
 --
