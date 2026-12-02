@@ -141,6 +141,7 @@ const INVENTARIO: Record<string, [number, number, number]> = {
   "components/PopupPedidosClientePendentes.tsx": [0, 0, 1],
   "components/PopupPosVendaRSHoje.tsx": [0, 0, 1],
   "components/PopupRescisoesHoje.tsx": [0, 0, 1],
+  "components/PopupServicosEspVencida.tsx": [0, 0, 1],
   "components/PopupSolicitacaoVagaPendente.tsx": [0, 0, 1],
   "components/PopupSupervisaoPendente.tsx": [0, 0, 1],
   "components/PopupVencimentoContratoMot.tsx": [0, 0, 1],

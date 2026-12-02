@@ -12,6 +12,7 @@ import PopupSupervisaoPendente from "@/components/PopupSupervisaoPendente";
 import PopupLembretesComercial from "@/components/PopupLembretesComercial";
 import PopupPosVendaRSHoje from "@/components/PopupPosVendaRSHoje";
 import PopupContaReceberHortolandiaVencida from "@/components/PopupContaReceberHortolandiaVencida";
+import PopupServicosEspVencida from "@/components/PopupServicosEspVencida";
 import PopupVencimentoContratoMot from "@/components/PopupVencimentoContratoMot";
 import PopupSolicitacaoVagaPendente from "@/components/PopupSolicitacaoVagaPendente";
 import PopupIndicacaoDiretaPendente from "@/components/PopupIndicacaoDiretaPendente";
@@ -161,6 +162,7 @@ export default async function PainelLayout({
         <PopupLembretesComercial />
         <PopupPosVendaRSHoje />
         <PopupContaReceberHortolandiaVencida />
+        <PopupServicosEspVencida />
         <PopupVencimentoContratoMot />
         <PopupSolicitacaoVagaPendente />
         <PopupIndicacaoDiretaPendente />

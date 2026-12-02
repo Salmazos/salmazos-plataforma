@@ -213,6 +213,7 @@ export const PADRAO_AVISOS: Record<GrupoComPadrao, Record<string, PadraoEvento>>
       sino: { ativo: true, destinatarios: [] },
     },
     conta_receber_hortolandia_atrasada: { sino: { ativo: true, destinatarios: [] }, popup: { ativo: true, destinatarios: [] } },
+    servicos_esp_entrada_atrasada: { sino: { ativo: true, destinatarios: [] }, popup: { ativo: true, destinatarios: [] } },
   },
 };
 
@@ -232,6 +233,7 @@ const EVENTOS_SINO_COM_RESPONSAVEL: readonly string[] = [
   "lembrete_comercial",
   "supervisao_cliente_atrasada",
   "conta_receber_hortolandia_atrasada",
+  "servicos_esp_entrada_atrasada",
   "fee_rs_nao_configurado",
   "aniversario_mes_seguinte",
   "aniversario_tres_dias",

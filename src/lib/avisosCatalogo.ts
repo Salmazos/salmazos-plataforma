@@ -61,6 +61,15 @@ export const AVISOS_RESTANTES: Record<string, { rotulo: string; canais: readonly
       popup: "Ligado: o popup de faturamento vencido abre para quem tem acesso ao módulo. Desligado, ou sem esta configuração: ninguém vê o popup.",
     },
   },
+  servicos_esp_entrada_atrasada: {
+    rotulo: "Serviços Especializados: entrada atrasada",
+    canais: ["sino", "popup"],
+    nota: "Aviso diário (cron das 6h) quando uma entrada da Serviços Especializados fica vencida e pendente: um aviso só por entrada, nunca repetido; entrada paga ou cancelada não avisa, e vencer hoje ainda não é atraso. Quem recebe: SÓ quem pode acessar a Serviços Especializados (acesso ao Faturamento Unidades e a todas as unidades). A lista abaixo só soma pessoas que tenham esse acesso; quem não tem é ignorado (e recusado ao adicionar). A mensagem traz serviço/orçamento, cliente, NF e vencimento, nunca o valor; o clique abre a entrada. Sem ninguém a quem avisar, o aviso é tentado de novo no dia seguinte. Popup: só interruptor; abre no login para quem tem acesso e é dispensado uma vez por entrada. Desligado, ninguém recebe aquele canal. Não envia e-mail.",
+    padrao: {
+      sino: "Ligado, sem ninguém na lista: só quem acessa a Serviços Especializados é avisado. Desligado: ninguém.",
+      popup: "Ligado: o popup de entradas vencidas abre para quem acessa a Serviços Especializados. Desligado, ou sem esta configuração: ninguém vê o popup.",
+    },
+  },
   fee_rs_nao_configurado: {
     rotulo: "Taxa de R&S não configurada (vaga sem fee)",
     canais: ["sino"],

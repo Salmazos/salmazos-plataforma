@@ -41,6 +41,10 @@
       "schedule": "0 9 * * *"
     },
     {
+      "path": "/api/cron/lembrete-servicos-especializados-atraso",
+      "schedule": "0 9 * * *"
+    },
+    {
       "path": "/api/cron/lembretes-comercial",
       "schedule": "0 9 * * *"
     },

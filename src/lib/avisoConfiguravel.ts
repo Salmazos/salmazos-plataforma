@@ -30,6 +30,8 @@ export interface OpcoesSino {
   geral: "sempre" | "se_sem_de_sempre" | "nunca";
   // Filtro de unidade/ativo na lista do canal (como em Vagas); omitido = sem filtro.
   unidadeFiltro?: string | null;
+  // Trava de acesso: se informado, só estes user_id recebem (vale para os de sempre E para a lista do canal). Omitido = sem trava.
+  apenasUserIds?: ReadonlySet<string>;
 }
 
 // SINO: sem linha de canal ou erro de leitura = ligado; só ativo = false desliga TUDO (nominais e geral).
@@ -40,7 +42,7 @@ export async function gravarSinoConfiguravel(svc: ServiceClient, o: OpcoesSino):
     const userIdsLista = lista.modo === "configurado" && !lista.falhou ? lista.userIds : [];
 
     const deSempre = o.deSempre.filter((x): x is string => !!x);
-    const userIds = unirUserIds(deSempre, userIdsLista);
+    const userIds = unirUserIds(deSempre, userIdsLista).filter((id) => !o.apenasUserIds || o.apenasUserIds.has(id));
     const base: Record<string, unknown> = {
       tipo: o.linha.tipo,
       candidato_id: o.linha.candidato_id ?? null,

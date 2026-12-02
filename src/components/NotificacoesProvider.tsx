@@ -19,6 +19,7 @@ export interface Notificacao {
   cobranca_rs_id: string | null;
   cliente_meta_supervisao_id: string | null;
   conta_receber_hortolandia_id: string | null;
+  servicos_esp_conta_receber_id?: string | null;
   lida: boolean;
   created_at: string;
 }
@@ -140,6 +141,8 @@ export default function NotificacoesProvider({ children }: { children: React.Rea
     else if (n.cliente_meta_supervisao_id) router.push(`/painel/supervisao`);
     else if (n.conta_receber_hortolandia_id)
       router.push(`/painel/faturamento-hortolandia?abrir=${n.conta_receber_hortolandia_id}`);
+    else if (n.servicos_esp_conta_receber_id)
+      router.push(`/painel/faturamento-hortolandia?empresa=servicos_especializados&abrir=${n.servicos_esp_conta_receber_id}`);
   }, [marcarComoLida, router]);
 
   const dismissToast = useCallback((id: string) => {

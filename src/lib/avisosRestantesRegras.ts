@@ -10,6 +10,7 @@ export const EVENTO_FUNCIONARIO_NAO_CRIADO = "funcionario_nao_criado";
 export const EVENTO_LEMBRETE_COMERCIAL = "lembrete_comercial";
 export const EVENTO_SUPERVISAO_ATRASADA = "supervisao_cliente_atrasada";
 export const EVENTO_CONTA_HORTOLANDIA_ATRASADA = "conta_receber_hortolandia_atrasada";
+export const EVENTO_SERVICOS_ESP_ATRASADA = "servicos_esp_entrada_atrasada";
 export const EVENTO_FEE_RS_NAO_CONFIGURADO = "fee_rs_nao_configurado";
 export const EVENTO_ANIVERSARIO_MES_SEGUINTE = "aniversario_mes_seguinte";
 export const EVENTO_ANIVERSARIO_TRES_DIAS = "aniversario_tres_dias";
@@ -22,6 +23,7 @@ export const TIPO_FUNCIONARIO_NAO_CRIADO = "funcionario_nao_criado_automaticamen
 export const TIPO_LEMBRETE_COMERCIAL = "lembrete_comercial";
 export const TIPO_SUPERVISAO_ATRASADA = "supervisao_cliente_atrasada";
 export const TIPO_CONTA_HORTOLANDIA_ATRASADA = "conta_receber_hortolandia_atrasada";
+export const TIPO_SERVICOS_ESP_ATRASADA = "servicos_esp_entrada_atrasada";
 export const TIPO_FEE_RS_NAO_CONFIGURADO = "fee_rs_nao_configurado";
 export const TIPO_ANIVERSARIO_MES_SEGUINTE = "aniversario_mes_seguinte";
 export const TIPO_ANIVERSARIO_TRES_DIAS = "aniversario_tres_dias";
@@ -116,6 +118,31 @@ export function textoContaReceberAtrasada(o: {
     titulo: `🔴 Faturamento ${o.unidade} atrasado há ${o.diasAtraso} dia${o.diasAtraso !== 1 ? "s" : ""}`,
     mensagem: `${o.cliente}${o.numeroNf ? ` — NF ${o.numeroNf}` : ""} — vencida em ${o.vencimentoISO.split("-").reverse().join("/")}, ainda não paga.`,
   };
+}
+
+const dataBR = (iso: string) => iso.split("-").reverse().join("/");
+
+// Entrada vencida e pendente da Serviços Especializados. Só serviço/orçamento, cliente, NF e datas: nunca o valor.
+// servico nulo = lançamento antigo, de antes do controle por serviço.
+export function textoServicosEspAtrasada(o: {
+  servico?: string | null;
+  diasAtraso: number;
+  cliente: string;
+  numeroNf?: string | null;
+  vencimentoISO: string;
+}): TextoAviso {
+  const dias = `${o.diasAtraso} dia${o.diasAtraso !== 1 ? "s" : ""}`;
+  return {
+    titulo: `🔴 Serviços Especializados — entrada atrasada há ${dias}`,
+    mensagem: `${o.servico?.trim() || "Sem serviço"} — ${o.cliente}${o.numeroNf ? ` — NF ${o.numeroNf}` : ""} — vencida em ${dataBR(o.vencimentoISO)}, ainda não paga.`,
+  };
+}
+
+// Dias entre o vencimento e hoje (ambos "AAAA-MM-DD", hoje em Brasília), sem depender do fuso do servidor.
+export function diasDeAtrasoISO(vencimentoISO: string, hojeISO: string): number {
+  const [vy, vm, vd] = vencimentoISO.split("-").map(Number);
+  const [hy, hm, hd] = hojeISO.split("-").map(Number);
+  return Math.round((Date.UTC(hy, hm - 1, hd) - Date.UTC(vy, vm - 1, vd)) / 86_400_000);
 }
 
 // ── Aniversários de contatos de clientes ──

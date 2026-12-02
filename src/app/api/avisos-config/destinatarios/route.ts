@@ -4,6 +4,8 @@ import { parseBody, avisoConfigDestinatarioCreateSchema } from "@/lib/schemas";
 import { checarPapelSuperuser } from "@/lib/fullAccessAuth";
 import { registrarAuditoria } from "@/lib/audit";
 import { eventoSemLista } from "@/lib/avisosCatalogo";
+import { EVENTO_SERVICOS_ESP_ATRASADA } from "@/lib/avisosRestantesRegras";
+import { filtrarComAcessoServicosEsp } from "@/lib/servicosEspecializadosAvisos";
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
@@ -38,6 +40,10 @@ export async function POST(request: NextRequest) {
       .maybeSingle();
     if (!analista || !analista.ativo) {
       return NextResponse.json({ error: "Analista inativo ou não encontrado." }, { status: 400 });
+    }
+    // Serviços Especializados: quem não pode ver a empresa não entra na lista (receberia aviso com dado dela).
+    if (d.evento === EVENTO_SERVICOS_ESP_ATRASADA && !(await filtrarComAcessoServicosEsp([d.usuario_id], svc)).has(d.usuario_id)) {
+      return NextResponse.json({ error: "Esta pessoa não tem acesso à Serviços Especializados (precisa de acesso ao Faturamento Unidades e a todas as unidades), por isso não pode receber este aviso." }, { status: 400 });
     }
     if (d.canal === "email" && !analista.email) {
       return NextResponse.json({ error: "Este usuário não tem e-mail cadastrado." }, { status: 400 });
