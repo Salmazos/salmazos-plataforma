@@ -5,7 +5,7 @@ import {
   garantirFumanteNoResumo,
   linhasParaResumo,
   montarPromptResumo,
-  resumoViolaRegras,
+  regraViolada,
   type RespostaEntrevista,
 } from "@/lib/entrevistaEstruturada";
 
@@ -13,7 +13,7 @@ type ServiceClient = ReturnType<typeof createServiceClient>;
 
 // Mesmo padrão e mesmo modelo das demais IAs da plataforma (sem serviço novo). Só recebe `linhas`, que já vêm filtradas
 // pelas perguntas visíveis ao cliente: nem o nome do candidato nem as respostas internas chegam aqui.
-async function chamarIa(linhas: string[]): Promise<string> {
+async function chamarIa(linhas: string[], reforco = false): Promise<string> {
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -25,7 +25,7 @@ async function chamarIa(linhas: string[]): Promise<string> {
       model: "claude-haiku-4-5-20251001",
       max_tokens: 400,
       system: SISTEMA_RESUMO,
-      messages: [{ role: "user", content: montarPromptResumo(linhas) }],
+      messages: [{ role: "user", content: montarPromptResumo(linhas, reforco) }],
     }),
   });
   const aiData = await response.json();
@@ -56,8 +56,19 @@ export async function regenerarResumoEntrevista(entrevistaId: string, svc: Servi
   if (linhas.length === 0) return { ok: true, resumo: null };
 
   try {
-    const bruto = await chamarIa(linhas);
-    if (!bruto || resumoViolaRegras(bruto)) return { ok: false, resumo: null };
+    // Barrado pela trava (recomendação, decisão de contratar, nota): UMA segunda tentativa com o prompt reforçado; se barrar de novo, fica sem
+    // resumo (o analista gera depois). O log leva só o NOME da regra, nunca o texto (pode ter dado do candidato).
+    let bruto = await chamarIa(linhas);
+    let regra = bruto ? regraViolada(bruto) : "vazio";
+    if (regra) {
+      console.error("[entrevistaResumo] resumo barrado pela regra:", regra, "(tentativa 1)");
+      bruto = await chamarIa(linhas, true);
+      regra = bruto ? regraViolada(bruto) : "vazio";
+      if (regra) {
+        console.error("[entrevistaResumo] resumo barrado pela regra:", regra, "(tentativa 2)");
+        return { ok: false, resumo: null };
+      }
+    }
     const resumo = garantirFumanteNoResumo(bruto, candidatoFumante(lista));
     await svc
       .from("entrevistas_candidato")

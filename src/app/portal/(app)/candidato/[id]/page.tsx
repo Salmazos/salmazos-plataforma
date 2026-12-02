@@ -92,9 +92,6 @@ export default async function PortalCandidatoPage({ params }: Props) {
     }
   }
 
-  // Entrevista estruturada: só as respostas marcadas como visíveis ao cliente e o resumo gerado só com elas.
-  const entrevista = c?.id ? await carregarEntrevistaParaCliente(service, c.id) : null;
-
   // Fetch vaga details for admission form
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const encVagaId = (enc as any).vaga_id as string | null;
@@ -131,6 +128,12 @@ export default async function PortalCandidatoPage({ params }: Props) {
       cvId = cvRow?.id ?? null;
     }
   }
+
+  // Entrevista estruturada: só a da CANDIDATURA deste cliente (cvId = candidato + vaga do encaminhamento), só as respostas marcadas como
+  // visíveis ao cliente e o resumo gerado só com elas. Sem cvId ou sem entrevista finalizada, a seção não aparece.
+  const entrevista = cvId
+    ? await carregarEntrevistaParaCliente(service, { candidatoVagaId: cvId, clienteId: clienteUsuario.cliente_id })
+    : null;
 
   return (
     <div className="max-w-3xl mx-auto">

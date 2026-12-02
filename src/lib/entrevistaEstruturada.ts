@@ -81,15 +81,46 @@ export function linhasParaResumo(respostas: RespostaEntrevista[]): string[] {
 export const SISTEMA_RESUMO =
   "Você resume, em português, as respostas que um candidato deu numa entrevista de seleção. Só reproduza o que ele disse. Não dê nota, não recomende contratar ou não contratar, não compare com a vaga e não tire conclusões sobre saúde, família, moradia ou qualquer outro tema. Não invente nada que não esteja nas respostas. Responda apenas com o resumo, em texto corrido de 2 a 5 frases curtas.";
 
-export function montarPromptResumo(linhas: string[]): string {
-  return `Respostas do candidato:\n${linhas.map((l) => `- ${l}`).join("\n")}\n\nEscreva o resumo.`;
+// Segunda tentativa (só quando a primeira foi barrada pela trava): mesmo conteúdo, com o aviso de que a anterior foi recusada.
+export const AVISO_REFORCO_RESUMO =
+  "ATENÇÃO: a versão anterior foi recusada por conter avaliação. Reescreva apenas repetindo os fatos ditos pelo candidato: sem recomendar, sem opinar sobre contratar ou não, sem dar nota, sem adjetivos sobre o candidato.";
+
+export function montarPromptResumo(linhas: string[], reforco = false): string {
+  return `Respostas do candidato:\n${linhas.map((l) => `- ${l}`).join("\n")}\n\n${reforco ? `${AVISO_REFORCO_RESUMO}\n\n` : ""}Escreva o resumo.`;
 }
 
-// Segunda trava, além do prompt: se o texto da IA trouxer recomendação ou nota, não vai para o cliente.
-const PALAVRAS_PROIBIDAS = /\b(recomend\w*|contratar|contratação|nota\s+\d|pontuaç\w*|indicad[oa]\s+para|ideal\s+para|não\s+indicad\w*)\b/i;
+// Segunda trava, além do prompt: se o texto da IA trouxer recomendação, decisão de contratar ou nota, não vai para o cliente.
+// As regras olham o JULGAMENTO da IA, não palavras soltas: "fim da contratação temporária", "carta de recomendação" e "foi indicada por uma
+// amiga" são fatos ditos pelo candidato e têm que passar. O texto é normalizado (minúsculas, sem acento) antes, então \b e "nao"/"não" valem igual.
+export function normalizarParaRegras(texto: string): string {
+  return texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+const VERBO_DECISAO = "contratad[oa]s?|contratar|admitid[oa]s?|admitir|aprovad[oa]s?|aprovar|reprovad[oa]s?|reprovar|descartad[oa]s?|descartar";
+
+export const REGRAS_RESUMO: { nome: string; padrao: RegExp }[] = [
+  { nome: "recomendacao", padrao: /\b(recomendo|recomendamos|recomenda-se|sugiro|sugerimos|aconselho|aconselhamos)\b/ },
+  // "recomendada por uma amiga" é fato do candidato; "recomendado" sem "por" é a IA recomendando (ou "não recomendado").
+  { nome: "recomendado", padrao: /\brecomendad[oa]s?\b(?!\s+(por|pel[oa]s?)\b)/ },
+  { nome: "decisao_contratar", padrao: new RegExp(`\\b(deve|devem|deveria|deveriam|poderia|podemos|vale a pena)\\s+(ser\\s+)?(${VERBO_DECISAO})\\b`) },
+  { nome: "nao_contratar", padrao: /\bnao\s+(deve\s+|deveria\s+)?(contratar|contratem|contrate|admitir|aprovar)\b/ },
+  { nome: "imperativo", padrao: /\b(contrate|contratem|aprove|aprovem|reprove|reprovem)\b/ },
+  { nome: "contratar_candidato", padrao: /\bcontratar\s+(o|a|este|esse|esta|essa)\s+candidat/ },
+  { nome: "contratacao_recomendada", padrao: /\bcontratacao\s+(recomendada|sugerida|indicada|aconselhada)\b/ },
+  { nome: "adequado_para_vaga", padrao: /\b(indicad|apt|adequad|ideal|perfeit)[oa]s?\s+para\s+(a|o|as|os)\s+(vaga|cargo|funcao|posicao|oportunidade)\b/ },
+  { nome: "perfil_ideal", padrao: /\bperfil\s+ideal\b/ },
+  { nome: "adjetivo_candidato", padrao: /\b(bom|otimo|excelente|fraco|ruim|pessimo|forte)\s+candidat[oa]s?\b|\bcandidat[oa]\s+(ideal|excelente|forte|fraco|ruim|adequad[oa]|inadequad[oa])\b/ },
+  { nome: "nota", padrao: /\bnota\s*[:=]?\s*\d|\b\d+(?:[.,]\d+)?\s*\/\s*10\b|\bpontuacao\b|\bscore\b|\branking\b/ },
+];
+
+// Nome da primeira regra violada (ou null). Só o NOME vai para o log: o texto do resumo pode ter dado do candidato.
+export function regraViolada(texto: string): string | null {
+  const t = normalizarParaRegras(texto);
+  return REGRAS_RESUMO.find((r) => r.padrao.test(t))?.nome ?? null;
+}
 
 export function resumoViolaRegras(texto: string): boolean {
-  return PALAVRAS_PROIBIDAS.test(texto);
+  return regraViolada(texto) != null;
 }
 
 // "Se sim, aparece como fumante": garantido pelo código, não pela IA.

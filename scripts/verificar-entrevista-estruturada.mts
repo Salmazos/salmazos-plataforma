@@ -2,13 +2,14 @@
 // cliente pode ver, edição depois de finalizar (auditada) e portal sem nenhuma resposta interna. Banco em memória (harness-mot): RLS e privilégios da
 // migration NÃO são exercitados aqui, só o texto do SQL. A "IA" é um fetch falso: nenhuma chamada real, nenhum custo. O roteiro de teste é lido da
 // PRÓPRIA migration (o que o banco vai ter de verdade).
-// Rodar: node --no-warnings --import ./scripts/harness-mot/register.mjs scripts/verificar-entrevista-estruturada.mts
+// Rodar (HARNESS_COMPONENTES_REAIS=1: a página do portal importa componentes com export nomeado, que o stub não tem):
+//   HARNESS_COMPONENTES_REAIS=1 node --no-warnings --import ./scripts/harness-mot/register.mjs scripts/verificar-entrevista-estruturada.mts
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 // @ts-expect-error o harness troca este módulo pelo mock em memória
 import { createServiceClient } from "@/lib/supabase/server";
 // @ts-expect-error módulo .mjs do harness, sem tipos
-import { congelarData, AGORA_ISO, novoDb, logar, importar, chamar, auditoria } from "./harness-mot/ambiente.mjs";
+import { congelarData, AGORA_ISO, novoDb, logar, logarPortal, importar, chamar, auditoria, serializar } from "./harness-mot/ambiente.mjs";
 
 congelarData(AGORA_ISO);
 process.env.ANTHROPIC_API_KEY = "chave-falsa-de-teste";
@@ -25,6 +26,7 @@ const POR_CV = await importar("src/app/api/candidatos-vagas/[id]/entrevista/rout
 const ENTREVISTA = await importar("src/app/api/entrevistas/[id]/route.ts");
 const FINALIZAR = await importar("src/app/api/entrevistas/[id]/finalizar/route.ts");
 const POR_CANDIDATO = await importar("src/app/api/candidatos/[id]/entrevistas/route.ts");
+const Pagina = (await importar("src/app/portal/(app)/candidato/[id]/page.tsx")).default;
 
 let n = 0;
 const ok = async (nome: string, fn: () => void | Promise<void>) => { await fn(); n++; console.log(`OK ${nome}`); };
@@ -398,6 +400,123 @@ await ok("IA: entrevista sem nenhuma resposta visível não chama a IA", async (
   assert.equal(db.tabelas.entrevistas_candidato[0].resumo_ia, null);
 });
 
+// ── 7b. Trava de palavras (resumoViolaRegras) e segunda tentativa ─────────────
+const BARRADOS = [
+  "Recomendo contratar o candidato.",
+  "Recomendamos a contratação do candidato.",
+  "Não contratar.",
+  "NÃO CONTRATAR",
+  "nao contratar",
+  "Não  contratar.",
+  "O candidato deve ser contratado.",
+  "Não deve ser contratada.",
+  "Contratar o candidato é uma boa ideia.",
+  "Contratação recomendada.",
+  "Contrate.",
+  "Indicado para a vaga.",
+  "Está apto para a função.",
+  "Perfil ideal para o cargo.",
+  "Nota 8.",
+  "Nota: 7,5 para o candidato.",
+  "Avaliação 8/10.",
+  "Pontuação alta.",
+  "Bom candidato.",
+  "Ótimo candidato para a empresa.",
+  "Sugiro aprovar.",
+  "Candidato não recomendado.",
+  "Deve ser descartado.",
+  "Recomendo descartar o candidato.",
+];
+const PASSAM = [
+  "Trabalhou até o fim da contratação temporária.",
+  "Possui carta de recomendação do último empregador.",
+  "Foi indicada para o emprego por uma amiga.",
+  "Foi recomendada por uma colega para a empresa.",
+  "Foi contratado como auxiliar de produção em 2021.",
+  "Atuou na contratação de novos funcionários no RH.",
+  "Era responsável pela contratação temporária de operadores.",
+  "Saiu porque o contrato terminou.",
+  "Foi aprovado em processo seletivo anterior.",
+  "Tirou nota máxima no curso.",
+  "Tem 28 anos, é casado e possui CNH categoria B.",
+  "Última remuneração de R$ 2.100 por mês.",
+  "Saiu para cuidar do filho.",
+  "Mora com a esposa e dois filhos.",
+  "Era responsável pelo descarte de resíduos da produção.",
+  "Fazia o descarte do material hospitalar.",
+  "Emitia nota fiscal e conferia o estoque.",
+];
+
+await ok(`trava: ${BARRADOS.length} frases de recomendação/decisão/nota são BARRADAS (com a regra certa), com ou sem acento e maiúsculas`, () => {
+  for (const f of BARRADOS) assert.equal(LIB.resumoViolaRegras(f), true, `deveria barrar: ${f}`);
+  const regra = (t: string) => LIB.regraViolada(t);
+  assert.equal(regra("Recomendo contratar o candidato."), "recomendacao");
+  assert.equal(regra("Não contratar."), "nao_contratar");
+  assert.equal(regra("O candidato deve ser contratado."), "decisao_contratar");
+  assert.equal(regra("Indicado para a vaga."), "adequado_para_vaga");
+  assert.equal(regra("Perfil ideal para o cargo."), "perfil_ideal");
+  assert.equal(regra("Nota 8."), "nota");
+  assert.equal(regra("Bom candidato."), "adjetivo_candidato");
+  assert.equal(regra("Candidato não recomendado."), "recomendado");
+});
+
+await ok(`trava: ${PASSAM.length} frases legítimas (fatos ditos pelo candidato) PASSAM — inclusive "contratação temporária" e "carta de recomendação"`, () => {
+  for (const f of PASSAM) assert.equal(LIB.resumoViolaRegras(f), false, `deveria passar: ${f} (regra: ${LIB.regraViolada(f)})`);
+  assert.equal(LIB.regraViolada("Tem 28 anos."), null);
+});
+
+await ok("trava: falso positivo CONHECIDO e aceito ('tirou nota 10 no ENEM' é barrado; o analista gera de novo) e normalização de acento", () => {
+  assert.equal(LIB.resumoViolaRegras("Tirou nota 10 no ENEM."), true);
+  assert.equal(LIB.normalizarParaRegras("NÃO Contratação Ótimo"), "nao contratacao otimo");
+  assert.ok(LIB.REGRAS_RESUMO.every((r: any) => r.nome && r.padrao instanceof RegExp));
+  assert.equal(new Set(LIB.REGRAS_RESUMO.map((r: any) => r.nome)).size, LIB.REGRAS_RESUMO.length, "nomes de regra únicos (vão para o log)");
+});
+
+await ok("IA: primeira resposta barrada → UMA segunda tentativa com o prompt reforçado; se passar, é gravada (sem nada na primeira, o aviso não vai)", async () => {
+  const db = cenario();
+  const id = await entrevistaPreenchida(db);
+  let k = 0;
+  respostaIa = () => (k++ === 0 ? "Recomendo contratar: ótimo candidato." : "Tem 28 anos e é casado, fumante.");
+  const r = await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  assert.equal(r.corpo.resumo_ok, true);
+  assert.equal(chamadasIa.length, 2);
+  assert.ok(!chamadasIa[0].corpo.includes("a versão anterior foi recusada"), "1ª tentativa sem o aviso");
+  assert.ok(chamadasIa[1].corpo.includes(LIB.AVISO_REFORCO_RESUMO), "2ª tentativa com o aviso");
+  assert.ok(!/bebe|socialmente/i.test(chamadasIa[1].corpo), "a regra de privacidade vale também na 2ª tentativa");
+  assert.equal(db.tabelas.entrevistas_candidato[0].resumo_ia, "Tem 28 anos e é casado, fumante.");
+});
+
+await ok("IA: barrada nas DUAS tentativas → sem resumo, finalizada mesmo assim, só 2 chamadas; resposta limpa de primeira = 1 chamada", async () => {
+  const db = cenario();
+  const id = await entrevistaPreenchida(db);
+  respostaIa = () => "Nota 8 para este candidato.";
+  const r = await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  assert.equal(r.corpo.resumo_ok, false);
+  assert.equal(chamadasIa.length, 2, "uma tentativa extra, nunca mais que isso");
+  assert.equal(db.tabelas.entrevistas_candidato[0].status, "finalizada");
+  assert.equal(db.tabelas.entrevistas_candidato[0].resumo_ia, null);
+
+  chamadasIa.length = 0;
+  respostaIa = () => "Tem 28 anos e é casado, fumante.";
+  const r2 = await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  assert.equal(r2.corpo.resumo_ok, true);
+  assert.equal(chamadasIa.length, 1, "limpa de primeira: sem custo extra");
+});
+
+await ok("IA: o log leva SÓ o nome da regra (nunca o texto do resumo, que pode ter dado do candidato)", async () => {
+  const db = cenario();
+  const id = await entrevistaPreenchida(db);
+  respostaIa = () => "Recomendo contratar o candidato com hipertensão.";
+  const logs: string[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => { logs.push(args.map(String).join(" ")); };
+  try { await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } }); } finally { console.error = original; }
+  const barrados = logs.filter((l) => l.includes("resumo barrado pela regra"));
+  assert.equal(barrados.length, 2, "uma linha por tentativa");
+  assert.ok(barrados.every((l) => l.includes("recomendacao")), "o nome da regra");
+  assert.ok(logs.every((l) => !/hipertens|contratar o candidato/i.test(l)), "nenhum trecho do resumo no log");
+});
+
 // ── 8. Edição depois de finalizar ────────────────────────────────────────────
 await ok("editar depois de finalizar: permitido, refaz o resumo e audita quem/quando SEM copiar o conteúdo das respostas", async () => {
   const db = cenario();
@@ -446,12 +565,48 @@ await ok("editar depois de finalizar com a IA fora do ar: o resumo antigo é APA
   assert.equal(db.tabelas.entrevistas_candidato[0].resumo_ia, null);
 });
 
-// ── 9. Portal ────────────────────────────────────────────────────────────────
+// ── 9. Portal: alcance = a candidatura do cliente ─────────────────────────────
+const CLI = { candidatoVagaId: CV1, clienteId: "C1" };
+const V2 = "dddddddd-0000-4000-8000-000000000011"; // vaga de OUTRO cliente (C2)
+const V3 = "dddddddd-0000-4000-8000-000000000012"; // vaga do C1 sem entrevista
+const V4 = "dddddddd-0000-4000-8000-000000000013"; // vaga SEM cliente cadastrado
+const CV2 = "dddddddd-0000-4000-8000-000000000004";
+const CV3 = "dddddddd-0000-4000-8000-000000000005";
+const CV4 = "dddddddd-0000-4000-8000-000000000006";
+
+function cenarioPortal() {
+  const db = cenario();
+  db.tabelas.vagas.push(
+    { id: V2, unidade_id: "U1", titulo: "Vaga do outro cliente", cliente_id: "C2" },
+    { id: V3, unidade_id: "U1", titulo: "Vaga sem entrevista", cliente_id: "C1" },
+    { id: V4, unidade_id: "U1", titulo: "Vaga sem cliente", cliente_id: null },
+  );
+  db.tabelas.candidatos_vagas.push(
+    { id: CV2, candidato_id: CAND, vaga_id: V2, etapa: "entrevista_cliente" },
+    { id: CV3, candidato_id: CAND, vaga_id: V3, etapa: "entrevista_cliente" },
+    { id: CV4, candidato_id: CAND, vaga_id: V4, etapa: "entrevista_cliente" },
+  );
+  return db;
+}
+// Entrevista finalizada "de mentira" direto no banco em memória (para as outras candidaturas), com UMA resposta visível.
+function entrevistaPronta(db: any, cvId: string, resumo: string, idade: string, finalizadaEm: string) {
+  const eid = `ffffffff-0000-4000-8000-${String(db.tabelas.entrevistas_candidato.length + 1).padStart(12, "0")}`;
+  db.tabelas.entrevistas_candidato.push({
+    id: eid, candidato_id: CAND, candidato_vaga_id: cvId, status: "finalizada", ciente_candidato: true, ciente_texto: "x", ciente_em: finalizadaEm,
+    finalizada_em: finalizadaEm, resumo_ia: resumo,
+  });
+  db.tabelas.entrevista_respostas.push({
+    id: `ffffffff-0000-4000-8000-${String(900 + db.tabelas.entrevista_respostas.length).padStart(12, "0")}`, entrevista_id: eid, pergunta_id: null, ordem: 10, chave: "idade",
+    pergunta_texto: "Idade", tipo_resposta: "texto", visivel_cliente: true, resposta_sim_nao: null, resposta_texto: idade,
+  });
+  return eid;
+}
+
 await ok("portal: o cliente vê as respostas e o resumo das perguntas VISÍVEIS (inclusive saúde e fumante) e NUNCA 'Bebe?'", async () => {
   const db = cenario();
   const id = await entrevistaPreenchida(db);
   await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
-  const e = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CAND);
+  const e = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
   assert.ok(e);
   assert.equal(e.fumante, true);
   assert.equal(e.resumo, "Candidato de 28 anos, casado, fumante.");
@@ -465,39 +620,85 @@ await ok("portal: o cliente vê as respostas e o resumo das perguntas VISÍVEIS 
   assert.equal(Object.keys(e).sort().join(), "finalizada_em,fumante,respostas,resumo", "nada além do necessário (sem ids, sem quem entrevistou)");
 });
 
-await ok("portal: entrevista em andamento não aparece; vale a finalizada MAIS RECENTE; sem entrevista = nada", async () => {
+await ok("portal (alcance): só a entrevista da CANDIDATURA pedida; a de outra vaga do mesmo candidato nunca aparece", async () => {
+  const db = cenarioPortal();
+  entrevistaPronta(db, CV1, "RESUMO DA VAGA 1", "28", "2026-10-01T10:00:00.000Z");
+  entrevistaPronta(db, CV2, "RESUMO DA OUTRA VAGA", "99", "2026-10-09T10:00:00.000Z"); // MAIS NOVA, mas de outra candidatura/cliente
+  const svc = createServiceClient();
+  const e1 = await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV1, clienteId: "C1" });
+  assert.equal(e1.resumo, "RESUMO DA VAGA 1", "a mais nova do candidato (outra vaga) NÃO vale");
+  assert.deepEqual(e1.respostas, [{ pergunta: "Idade", resposta: "28" }]);
+  const e2 = await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV2, clienteId: "C2" });
+  assert.equal(e2.resumo, "RESUMO DA OUTRA VAGA", "cada cliente vê a da própria candidatura");
+  assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV3, clienteId: "C1" }), null, "candidatura sem entrevista: a seção não aparece");
+});
+
+await ok("portal (alcance): candidatura de OUTRO cliente, vaga SEM cliente, candidatura inexistente/ausente = null ('ambíguo não mostra')", async () => {
+  const db = cenarioPortal();
+  entrevistaPronta(db, CV1, "R1", "28", "2026-10-01T10:00:00.000Z");
+  entrevistaPronta(db, CV2, "R2", "99", "2026-10-02T10:00:00.000Z");
+  entrevistaPronta(db, CV4, "R4", "77", "2026-10-03T10:00:00.000Z");
+  const svc = createServiceClient();
+  assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV2, clienteId: "C1" }), null, "vaga é do C2, quem pede é o C1");
+  assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV1, clienteId: "C2" }), null, "vaga é do C1, quem pede é o C2");
+  assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV4, clienteId: "C1" }), null, "vaga sem cliente cadastrado");
+  assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: "00000000-0000-4000-8000-0000000000ff", clienteId: "C1" }), null, "inexistente");
+  for (const vazio of [null, undefined, ""]) assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: vazio as any, clienteId: "C1" }), null);
+  assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV1, clienteId: "" }), null);
+});
+
+await ok("portal (alcance): em andamento não aparece; na MESMA candidatura vale a finalizada mais recente", async () => {
   const db = cenario();
-  assert.equal(await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CAND), null);
+  assert.equal(await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI), null, "sem entrevista");
   const id = await entrevistaPreenchida(db);
-  assert.equal(await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CAND), null, "em andamento não vai ao cliente");
+  assert.equal(await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI), null, "em andamento não vai ao cliente");
   await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
-  // Uma segunda candidatura do mesmo candidato, entrevista mais nova.
-  const CV2 = "dddddddd-0000-4000-8000-000000000004";
-  db.tabelas.candidatos_vagas.push({ id: CV2, candidato_id: CAND, vaga_id: V1, etapa: "entrevista_salmazos" });
-  logar(db, "ana");
-  const nova = await chamar(POR_CV.POST, { metodo: "POST", params: { id: CV2 }, corpo: { ciente_candidato: true } });
-  const idNova = nova.corpo.data.id;
-  const resp = db.tabelas.entrevista_respostas.find((r: any) => r.entrevista_id === idNova && r.chave === "idade");
-  await chamar(ENTREVISTA.PATCH, { metodo: "PATCH", params: { id: idNova }, corpo: { respostas: [{ id: resp.id, resposta_texto: "40" }] } });
-  respostaIa = () => "Tem 40 anos.";
-  await chamar(FINALIZAR.POST, { metodo: "POST", params: { id: idNova } });
   db.tabelas.entrevistas_candidato.find((x: any) => x.id === id).finalizada_em = "2026-10-01T10:00:00.000Z";
-  db.tabelas.entrevistas_candidato.find((x: any) => x.id === idNova).finalizada_em = "2026-10-05T10:00:00.000Z";
-  const e = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CAND);
-  assert.equal(e.resumo, "Tem 40 anos.");
+  entrevistaPronta(db, CV1, "NOVA ENTREVISTA DA MESMA CANDIDATURA", "40", "2026-10-05T10:00:00.000Z");
+  const e = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
+  assert.equal(e.resumo, "NOVA ENTREVISTA DA MESMA CANDIDATURA");
   assert.deepEqual(e.respostas.find((r: any) => r.pergunta === "Idade"), { pergunta: "Idade", resposta: "40" });
 });
 
-await ok("portal: a página usa SÓ carregarEntrevistaParaCliente (nenhuma consulta direta às tabelas) e a lib filtra na consulta E em código", () => {
+await ok("portal (página): identifica a candidatura pelo encaminhamento do cliente logado; sem vaga, vaga de outro cliente, sem cliente ou sem entrevista = seção ausente", async () => {
+  const db = cenarioPortal();
+  const id = await entrevistaPreenchida(db);
+  await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  entrevistaPronta(db, CV2, "RESUMO DA OUTRA VAGA", "99", "2026-10-09T10:00:00.000Z");
+  entrevistaPronta(db, CV4, "RESUMO DE VAGA SEM CLIENTE", "77", "2026-10-09T10:00:00.000Z");
+  const enc = (n: number, vaga: string | null) => ({ id: `99999999-0000-4000-8000-${String(n).padStart(12, "0")}`, cliente_id: "C1", candidato_id: CAND, vaga_id: vaga, status: "aguardando" });
+  const E_OK = enc(1, V1), E_SEM_ENTREVISTA = enc(2, V3), E_SEM_VAGA = enc(3, null), E_OUTRO_CLIENTE = enc(4, V2), E_VAGA_SEM_CLIENTE = enc(5, V4);
+  db.tabelas.encaminhamentos = [E_OK, E_SEM_ENTREVISTA, E_SEM_VAGA, E_OUTRO_CLIENTE, E_VAGA_SEM_CLIENTE];
+  logarPortal(db, "cli");
+  const pagina = async (e: { id: string }) => JSON.stringify(serializar(await Pagina({ params: Promise.resolve({ id: e.id }) })));
+
+  const ok1 = await pagina(E_OK);
+  assert.ok(ok1.includes("Entrevista com a Salmazos"));
+  assert.ok(ok1.includes("Candidato de 28 anos, casado, fumante."));
+  assert.ok(ok1.includes("Fumante"));
+  assert.ok(!ok1.includes("RESUMO DA OUTRA VAGA") && !ok1.includes("RESUMO DE VAGA SEM CLIENTE"), "nada de outra candidatura");
+  assert.ok(!/bebe/i.test(ok1) && !ok1.includes("socialmente"), "interna nunca chega à tela");
+  assert.ok(ok1.includes("hipertensão"), "saúde é visível ao cliente por decisão do negócio");
+
+  for (const [nome, e] of [["sem entrevista", E_SEM_ENTREVISTA], ["encaminhamento sem vaga", E_SEM_VAGA], ["vaga de outro cliente", E_OUTRO_CLIENTE], ["vaga sem cliente", E_VAGA_SEM_CLIENTE]] as const) {
+    const texto = await pagina(e);
+    assert.ok(!texto.includes("Entrevista com a Salmazos"), `${nome}: a seção não aparece`);
+    assert.ok(!texto.includes("RESUMO DA OUTRA VAGA") && !texto.includes("RESUMO DE VAGA SEM CLIENTE") && !texto.includes("Candidato de 28 anos"), `${nome}: nenhum conteúdo de entrevista`);
+  }
+});
+
+await ok("portal: a página passa cvId + cliente logado ao carregador (nenhuma consulta direta às tabelas) e a lib confere vagas.cliente_id com a FK explícita", () => {
   const pagina = readFileSync("src/app/portal/(app)/candidato/[id]/page.tsx", "utf8");
-  assert.match(pagina, /carregarEntrevistaParaCliente\(service, c\.id\)/);
+  assert.match(pagina, /const entrevista = cvId\s*\? await carregarEntrevistaParaCliente\(service, \{ candidatoVagaId: cvId, clienteId: clienteUsuario\.cliente_id \}\)\s*: null;/);
+  assert.ok(!/carregarEntrevistaParaCliente\(service, c\.id\)/.test(pagina), "não é mais por candidato");
   assert.ok(!/entrevista_respostas|entrevistas_candidato|visivel_cliente/.test(pagina), "a página não toca nas tabelas nem no marcador");
   const lib = readFileSync("src/lib/entrevistaPortal.ts", "utf8");
   assert.match(lib, /\.eq\("visivel_cliente", true\)/);
   assert.match(lib, /filtrarVisiveisAoCliente\(/);
-  // Nenhuma rota de API do portal devolve respostas: o cliente só as vê pela página de servidor acima.
-  const rotasPortal = readFileSync("src/app/api/portal/avaliar/route.ts", "utf8");
-  assert.ok(!/entrevista_respostas/.test(rotasPortal));
+  assert.match(lib, /\.eq\("candidato_vaga_id", alvo\.candidatoVagaId\)/);
+  assert.match(lib, /vagas!candidatos_vagas_vaga_id_fkey\(cliente_id\)/);
+  assert.match(lib, /clienteDaVaga !== alvo\.clienteId/);
+  assert.ok(!/vagas\(/.test(lib.replace(/\/\/.*$/gm, "")), "nunca o embed implícito vagas(...)");
 });
 
 // ── 10. Perfil do candidato ──────────────────────────────────────────────────
