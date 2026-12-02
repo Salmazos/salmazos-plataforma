@@ -16,7 +16,12 @@ import { normalizarLocalEntrevista, LOCAL_ENTREVISTA_MAX } from "@/lib/localEntr
 import { formatarDataISO, obterDataHojeBrasil } from "@/lib/dataHojeBrasil";
 import { ESCOLARIDADES_FILTRO, FAIXAS_FILTRO, FILHOS_FILTRO, SEXOS_FILTRO, type SexoFiltro } from "@/lib/gestaoPessoasLista";
 import type { EstadoFilhos, FaixaEtaria } from "@/lib/gestaoPessoas";
-import { TIPOS_RESPOSTA as TIPOS_RESPOSTA_ENTREVISTA, LIMITE_RESPOSTA_TEXTO as LIMITE_RESPOSTA_TEXTO_ENTREVISTA } from "@/lib/entrevistaEstruturada";
+import {
+  TIPOS_RESPOSTA as TIPOS_RESPOSTA_ENTREVISTA,
+  LIMITE_RESPOSTA_TEXTO as LIMITE_RESPOSTA_TEXTO_ENTREVISTA,
+  LIMITE_CAMPO_EXPERIENCIA,
+  MAX_EXPERIENCIAS,
+} from "@/lib/entrevistaEstruturada";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -2193,15 +2198,33 @@ export const entrevistaPerguntaEditarSchema = z
 export const entrevistaReordenarSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(100) });
 // A ciência do candidato é obrigatória para iniciar; o TEXTO gravado vem do servidor, não do navegador.
 export const entrevistaIniciarSchema = z.object({ ciente_candidato: z.literal(true, { message: "Confirme que o candidato foi informado." }) });
-export const entrevistaRespostasSchema = z.object({
-  respostas: z
-    .array(
-      z.object({
-        id: z.string().uuid(),
-        resposta_sim_nao: z.boolean().nullable().optional(),
-        resposta_texto: z.string().max(LIMITE_RESPOSTA_TEXTO_ENTREVISTA, "Resposta muito longa.").nullable().optional(),
-      })
-    )
-    .min(1)
-    .max(100),
-});
+const campoExperiencia = (campo: keyof typeof LIMITE_CAMPO_EXPERIENCIA) =>
+  z.string().max(LIMITE_CAMPO_EXPERIENCIA[campo], "Texto muito longo.").nullable().optional();
+// Salva respostas e/ou experiências (edição por id; remover é a rota DELETE explícita, nunca por omissão aqui).
+export const entrevistaRespostasSchema = z
+  .object({
+    respostas: z
+      .array(
+        z.object({
+          id: z.string().uuid(),
+          resposta_sim_nao: z.boolean().nullable().optional(),
+          resposta_texto: z.string().max(LIMITE_RESPOSTA_TEXTO_ENTREVISTA, "Resposta muito longa.").nullable().optional(),
+        })
+      )
+      .max(100)
+      .default([]),
+    experiencias: z
+      .array(
+        z.object({
+          id: z.string().uuid(),
+          empresa: campoExperiencia("empresa"),
+          cargo: campoExperiencia("cargo"),
+          remuneracao: campoExperiencia("remuneracao"),
+          atividades: campoExperiencia("atividades"),
+          motivo_saida: campoExperiencia("motivo_saida"),
+        })
+      )
+      .max(MAX_EXPERIENCIAS, `No máximo ${MAX_EXPERIENCIAS} experiências.`)
+      .default([]),
+  })
+  .refine((v) => v.respostas.length + v.experiencias.length > 0, "Nada para salvar.");

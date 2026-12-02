@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { registrarAuditoria } from "@/lib/audit";
-import { carregarEntrevista } from "@/lib/entrevistaDados";
+import { experienciaEmBranco, mensagemExperienciasIncompletas, posicoesIncompletas } from "@/lib/entrevistaEstruturada";
+import { carregarEntrevista, carregarExperiencias } from "@/lib/entrevistaDados";
 import { abrirEntrevista } from "@/lib/entrevistaAcesso";
 import { regenerarResumoEntrevista } from "@/lib/entrevistaResumo";
 
@@ -18,7 +19,19 @@ export async function POST(_request: NextRequest, { params }: Params) {
     const { svc, user, entrevista, unidadeId, nome } = aberta;
 
     const finalizando = entrevista.status === "em_andamento";
+    let descartadas = 0;
     if (finalizando) {
+      // Experiência com resposta mas sem empresa ou cargo BLOQUEIA (400, nada é gravado); linha totalmente em branco é descartada; zero é permitido.
+      const experiencias = await carregarExperiencias(svc, id);
+      const incompletas = posicoesIncompletas(experiencias);
+      if (incompletas.length > 0) return NextResponse.json({ error: mensagemExperienciasIncompletas(incompletas) }, { status: 400 });
+      const brancas = experiencias.filter(experienciaEmBranco).map((e) => e.id);
+      if (brancas.length > 0) {
+        const { error: erroDescarte } = await svc.from("entrevista_experiencias").delete().in("id", brancas).eq("entrevista_id", id);
+        if (erroDescarte) return NextResponse.json({ error: erroDescarte.message }, { status: 400 });
+        descartadas = brancas.length;
+      }
+
       const { error } = await svc
         .from("entrevistas_candidato")
         .update({ status: "finalizada", finalizada_em: new Date().toISOString() })
@@ -35,7 +48,7 @@ export async function POST(_request: NextRequest, { params }: Params) {
       acao: finalizando ? "entrevista_finalizada" : "entrevista_resumo_regerado",
       entidade: "entrevista_estruturada",
       entidade_id: id,
-      detalhes: { candidato_id: entrevista.candidato_id, candidato_vaga_id: entrevista.candidato_vaga_id, resumo_gerado: resultado.ok && resultado.resumo != null },
+      detalhes: { candidato_id: entrevista.candidato_id, candidato_vaga_id: entrevista.candidato_vaga_id, resumo_gerado: resultado.ok && resultado.resumo != null, experiencias_em_branco_descartadas: descartadas },
       unidade_id: unidadeId,
     });
     return NextResponse.json({ data: await carregarEntrevista(svc, id), resumo_ok: resultado.ok });

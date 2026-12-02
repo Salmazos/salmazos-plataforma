@@ -64,6 +64,7 @@ function cenario() {
   }
   db.tabelas.entrevistas_candidato = [];
   db.tabelas.entrevista_respostas = [];
+  db.tabelas.entrevista_experiencias = [];
   chamadasIa.length = 0;
   respostaIa = () => "Candidato de 28 anos, casado, fumante.";
   return db;
@@ -617,7 +618,7 @@ await ok("portal: o cliente vê as respostas e o resumo das perguntas VISÍVEIS 
   assert.deepEqual(e.respostas.find((r: any) => /saúde/.test(r.pergunta)), { pergunta: "Possui algum problema de saúde? Faz uso de medicação controlada?", resposta: "Sim — hipertensão" });
   assert.deepEqual(e.respostas.find((r: any) => r.pergunta === "Idade"), { pergunta: "Idade", resposta: "28" });
   assert.ok(!perguntas.includes("Possui filhos?"), "sem resposta não aparece");
-  assert.equal(Object.keys(e).sort().join(), "finalizada_em,fumante,respostas,resumo", "nada além do necessário (sem ids, sem quem entrevistou)");
+  assert.equal(Object.keys(e).sort().join(), "experiencias,finalizada_em,fumante,respostas,resumo", "nada além do necessário (sem ids, sem quem entrevistou)");
 });
 
 await ok("portal (alcance): só a entrevista da CANDIDATURA pedida; a de outra vaga do mesmo candidato nunca aparece", async () => {
@@ -748,6 +749,402 @@ await ok("fonte: cada rota tem o seu gate; FK explícita; IA sem serviço novo; 
   assert.match(ler("src/components/SidebarMenu.tsx"), /entrevista-roteiro-config[^\n]*requireFullAccess: true/);
   assert.match(ler("src/app/painel/entrevista-roteiro-config/page.tsx"), /PAPEIS_FULL_ACCESS/);
   assert.match(ler("src/components/ModalEntrevistaEstruturada.tsx"), /TEXTO_CIENTE_CANDIDATO/);
+});
+
+// ── 12. Experiências profissionais ───────────────────────────────────────────
+const EXP_COLECAO = await importar("src/app/api/entrevistas/[id]/experiencias/route.ts");
+const EXP_ITEM = await importar("src/app/api/entrevistas/[id]/experiencias/[expId]/route.ts");
+const UUID_FALSO = "00000000-0000-4000-8000-0000000000ff";
+const EXP1 = {
+  empresa: "Metalúrgica Acme", cargo: "Operador de máquinas", remuneracao: "R$ 2.100", atividades: "Operava prensa e conferia peças",
+  motivo_saida: "Fim do contrato de experiência",
+};
+const EXP2 = { empresa: "Transportadora Beta", cargo: "Auxiliar de carga", remuneracao: "R$ 1.800", atividades: "Carga e descarga", motivo_saida: "Mudou de cidade" };
+
+const addExp = async (id: string) => (await chamar(EXP_COLECAO.POST, { metodo: "POST", params: { id } })).corpo.data as { id: string };
+const patchExp = (id: string, itens: Record<string, unknown>[]) => chamar(ENTREVISTA.PATCH, { metodo: "PATCH", params: { id }, corpo: { experiencias: itens } });
+const exps = (db: any) => db.tabelas.entrevista_experiencias;
+// Entrevista em andamento com as respostas de sempre e duas experiências preenchidas (EXP1, EXP2).
+async function entrevistaComExperiencias(db: any) {
+  const id = await entrevistaPreenchida(db);
+  const a = await addExp(id);
+  const b = await addExp(id);
+  assert.equal((await patchExp(id, [{ id: a.id, ...EXP1 }, { id: b.id, ...EXP2 }])).status, 200);
+  return { id, a: a.id, b: b.id };
+}
+
+await ok("experiências: o texto da ciência cita as experiências profissionais e o motivo de saída (e é o que o servidor grava)", async () => {
+  assert.match(LIB.TEXTO_CIENTE_CANDIDATO, /experiências profissionais/);
+  assert.match(LIB.TEXTO_CIENTE_CANDIDATO, /motivo de saída/);
+  assert.match(LIB.TEXTO_CIENTE_CANDIDATO, /COMPARTILHADAS COM O CLIENTE/);
+  const db = cenario();
+  await iniciar(db);
+  assert.equal(db.tabelas.entrevistas_candidato[0].ciente_texto, LIB.TEXTO_CIENTE_CANDIDATO);
+});
+
+await ok("experiências: adicionar cria linha vazia no fim, ordem crescente; a leitura devolve as experiências ao analista (inclusive em branco)", async () => {
+  const db = cenario();
+  const id = await entrevistaPreenchida(db);
+  const a = await addExp(id);
+  const b = await addExp(id);
+  assert.deepEqual(exps(db).map((x: any) => x.ordem), [1, 2]);
+  assert.ok(exps(db).every((x: any) => x.entrevista_id === id && x.empresa == null));
+  const lida = (await chamar(ENTREVISTA.GET, { params: { id } })).corpo.data;
+  assert.deepEqual(lida.experiencias.map((x: any) => x.id), [a.id, b.id]);
+  const porCand = (await chamar(POR_CANDIDATO.GET, { params: { id: CAND } })).corpo.data;
+  assert.equal(porCand[0].experiencias.length, 2);
+  const porCv = (await chamar(POR_CV.GET, { params: { id: CV1 } })).corpo.data;
+  assert.equal(porCv[0].experiencias.length, 2);
+});
+
+await ok("experiências acesso: adicionar, editar e remover — outra unidade 404, portal 403, sem sessão 401; nada é alterado", async () => {
+  const db = cenario();
+  const { id, a } = await entrevistaComExperiencias(db);
+  const alvos: [string, () => Promise<{ status: number }>][] = [
+    ["adicionar", () => chamar(EXP_COLECAO.POST, { metodo: "POST", params: { id } })],
+    ["editar", () => patchExp(id, [{ id: a, cargo: "Invadido" }])],
+    ["remover", () => chamar(EXP_ITEM.DELETE, { metodo: "DELETE", params: { id, expId: a } })],
+  ];
+  for (const [nome, fn] of alvos) {
+    logar(db, "sup2");
+    assert.equal((await fn()).status, 404, `sup2 ${nome}`);
+    logar(db, "cli");
+    assert.equal((await fn()).status, 403, `cliente ${nome}`);
+    logar(db, null);
+    assert.equal((await fn()).status, 401, `anônimo ${nome}`);
+  }
+  assert.equal(exps(db).length, 2);
+  assert.equal(exps(db).find((x: any) => x.id === a).cargo, EXP1.cargo);
+  logar(db, "ana");
+  assert.equal((await chamar(EXP_COLECAO.POST, { metodo: "POST", params: { id: UUID_FALSO } })).status, 404);
+  assert.equal((await chamar(EXP_ITEM.DELETE, { metodo: "DELETE", params: { id, expId: UUID_FALSO } })).status, 404, "experiência inexistente");
+});
+
+await ok("experiências: uma experiência de OUTRA entrevista não pode ser editada nem removida por esta", async () => {
+  const db = cenarioPortal();
+  const { id } = await entrevistaComExperiencias(db);
+  const outra = entrevistaPronta(db, CV2, "R2", "99", "2026-10-09T10:00:00.000Z");
+  db.tabelas.entrevista_experiencias.push({ id: "ffffffff-0000-4000-8000-0000000000aa", entrevista_id: outra, ordem: 1, ...EXP1 });
+  assert.equal((await patchExp(id, [{ id: "ffffffff-0000-4000-8000-0000000000aa", cargo: "X" }])).status, 400);
+  assert.equal((await chamar(EXP_ITEM.DELETE, { metodo: "DELETE", params: { id, expId: "ffffffff-0000-4000-8000-0000000000aa" } })).status, 404);
+  assert.equal(exps(db).find((x: any) => x.id === "ffffffff-0000-4000-8000-0000000000aa").cargo, EXP1.cargo);
+});
+
+await ok("experiências: máximo de 15 por entrevista (a 16ª é recusada) e limite de tamanho de cada campo", async () => {
+  const db = cenario();
+  const id = await entrevistaPreenchida(db);
+  const criadas: string[] = [];
+  for (let i = 0; i < 15; i++) criadas.push((await addExp(id)).id);
+  const r16 = await chamar(EXP_COLECAO.POST, { metodo: "POST", params: { id } });
+  assert.equal(r16.status, 400);
+  assert.match(r16.corpo.error, /15/);
+  assert.equal(exps(db).length, 15);
+  assert.equal((await patchExp(id, Array.from({ length: 16 }, () => ({ id: UUID_FALSO, cargo: "x" })))).status, 400, "mais de 15 itens no corpo");
+
+  const x = criadas[0];
+  for (const [campo, limite] of [["empresa", 200], ["cargo", 200], ["remuneracao", 100], ["atividades", 1000], ["motivo_saida", 500]] as const) {
+    assert.equal((await patchExp(id, [{ id: x, [campo]: "a".repeat(limite + 1) }])).status, 400, `${campo} acima de ${limite}`);
+    assert.equal((await patchExp(id, [{ id: x, [campo]: "a".repeat(limite) }])).status, 200, `${campo} no limite de ${limite}`);
+  }
+});
+
+await ok("experiências: editar só mexe nos campos enviados; texto vazio limpa o campo; sem mudança não audita nem gasta IA", async () => {
+  const db = cenario();
+  const { id, a } = await entrevistaComExperiencias(db);
+  await patchExp(id, [{ id: a, cargo: "  Líder de turno  " }]);
+  const x = exps(db).find((l: any) => l.id === a);
+  assert.equal(x.cargo, "Líder de turno", "aparado");
+  assert.equal(x.empresa, EXP1.empresa, "campo ausente não mexe");
+  await patchExp(id, [{ id: a, motivo_saida: "   " }]);
+  assert.equal(exps(db).find((l: any) => l.id === a).motivo_saida, null, "vazio limpa");
+  assert.equal(chamadasIa.length, 0, "em andamento não usa a IA");
+  assert.equal((await chamar(ENTREVISTA.PATCH, { metodo: "PATCH", params: { id }, corpo: { respostas: [], experiencias: [] } })).status, 400, "nada para salvar");
+});
+
+await ok("experiências finalizar: linha totalmente em branco é DESCARTADA; zero experiências é permitido; o que tem conteúdo fica", async () => {
+  const db = cenario();
+  const { id, a } = await entrevistaComExperiencias(db);
+  await addExp(id); // em branco
+  await addExp(id); // em branco
+  assert.equal(exps(db).length, 4);
+  const r = await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(exps(db).map((x: any) => x.id).sort(), [a, exps(db).find((x: any) => x.id !== a).id].sort());
+  assert.equal(exps(db).length, 2);
+  assert.ok(exps(db).every((x: any) => x.empresa));
+  const log = auditoria(db).find((l: any) => l.acao === "entrevista_finalizada");
+  assert.equal(log.detalhes.experiencias_em_branco_descartadas, 2);
+
+  const db2 = cenario();
+  const id2 = await entrevistaPreenchida(db2);
+  await addExp(id2);
+  const r2 = await chamar(FINALIZAR.POST, { metodo: "POST", params: { id: id2 } });
+  assert.equal(r2.status, 200);
+  assert.equal(exps(db2).length, 0, "só havia linha em branco");
+  const db3 = cenario();
+  const id3 = await entrevistaPreenchida(db3);
+  assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id: id3 } })).status, 200, "zero experiências");
+});
+
+await ok("experiências finalizar: linha com resposta mas SEM empresa ou cargo BLOQUEIA (400, mensagem clara com a posição, nada muda, IA não é chamada)", async () => {
+  const db = cenario();
+  const { id, a, b } = await entrevistaComExperiencias(db);
+  await patchExp(id, [{ id: a, cargo: "" }, { id: b, empresa: "" }]);
+  const r = await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  assert.equal(r.status, 400);
+  assert.match(r.corpo.error, /As experiências 1, 2 têm resposta, mas falta empresa ou cargo/);
+  assert.ok(!r.corpo.error.includes("Metalúrgica") && !r.corpo.error.includes("Transportadora"), "a mensagem não repete dado");
+  assert.equal(db.tabelas.entrevistas_candidato[0].status, "em_andamento");
+  assert.equal(exps(db).length, 2, "nada foi descartado");
+  assert.equal(chamadasIa.length, 0);
+
+  await patchExp(id, [{ id: a, cargo: EXP1.cargo }]);
+  const r1 = await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  assert.equal(r1.status, 400);
+  assert.match(r1.corpo.error, /^A experiência 2 tem resposta/);
+
+  // Só o motivo de saída preenchido também é "com resposta, sem empresa e cargo".
+  await patchExp(id, [{ id: b, empresa: EXP2.empresa }, { id: a, empresa: "", cargo: "", remuneracao: "", atividades: "", motivo_saida: "Demitido" }]);
+  assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } })).status, 400);
+
+  await patchExp(id, [{ id: a, empresa: EXP1.empresa, cargo: EXP1.cargo }]);
+  assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } })).status, 200, "completas, finaliza");
+});
+
+await ok("experiências IA: o prompt traz empresa, cargo e os demais campos preenchidos (numerados), e NUNCA 'Bebe?', a resposta dela nem o nome do candidato", async () => {
+  const db = cenario();
+  const { id } = await entrevistaComExperiencias(db);
+  await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  assert.equal(chamadasIa.length, 1);
+  const corpo = JSON.parse(chamadasIa[0].corpo);
+  const prompt: string = corpo.messages[0].content;
+  assert.ok(prompt.includes("Experiências profissionais:"));
+  assert.ok(prompt.includes("Experiência 1 — empresa: Metalúrgica Acme; cargo: Operador de máquinas; remuneração mensal: R$ 2.100; atividades da função: Operava prensa e conferia peças; motivo de saída: Fim do contrato de experiência"));
+  assert.ok(prompt.includes("Experiência 2 — empresa: Transportadora Beta"));
+  assert.ok(prompt.includes("Respostas do candidato:"), "as respostas continuam indo");
+  assert.ok(!/bebe|socialmente/i.test(chamadasIa[0].corpo), "interna fora");
+  assert.ok(!/Fulano|ZZTEST|Silva/.test(chamadasIa[0].corpo), "nome do candidato fora");
+  assert.match(corpo.system, /não avalie estabilidade nem tire conclusão do motivo de saída/);
+  assert.equal(corpo.max_tokens, 600);
+});
+
+await ok("experiências IA: só com experiências (sem nenhuma resposta visível) ainda gera o resumo; sem nada, não chama a IA; campos em branco ficam de fora", async () => {
+  const db = cenario();
+  const ini = await iniciar(db);
+  const id = ini.corpo.data.id as string;
+  assert.equal(ini.corpo.data.experiencias.length, 0);
+  const a = await addExp(id);
+  await patchExp(id, [{ id: a.id, empresa: "Só Empresa", cargo: "Só Cargo" }]);
+  await addExp(id); // em branco
+  await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  assert.equal(chamadasIa.length, 1);
+  const prompt: string = JSON.parse(chamadasIa[0].corpo).messages[0].content;
+  assert.ok(prompt.includes("Experiência 1 — empresa: Só Empresa; cargo: Só Cargo\n"));
+  assert.ok(!prompt.includes("Experiência 2"), "linha em branco não existe para a IA");
+  assert.ok(!prompt.includes("remuneração") && !prompt.includes("atividades") && !prompt.includes("Respostas do candidato"));
+  chamadasIa.length = 0;
+  const db2 = cenario();
+  const id2 = (await iniciar(db2)).corpo.data.id as string;
+  await chamar(FINALIZAR.POST, { metodo: "POST", params: { id: id2 } });
+  assert.equal(chamadasIa.length, 0);
+});
+
+await ok("experiências visibilidade: mapa ÚNICO, todos TRUE; campo marcado FALSE NÃO vai à IA e NÃO vai ao portal (nem como texto, nem como chave preenchida)", async () => {
+  assert.deepEqual(Object.keys(LIB.VISIBILIDADE_CAMPO_EXPERIENCIA).sort(), [...LIB.CAMPOS_EXPERIENCIA].sort());
+  assert.ok(Object.values(LIB.VISIBILIDADE_CAMPO_EXPERIENCIA).every((v: unknown) => v === true), "decisão do negócio: todos visíveis");
+
+  // Puras, com mapa explícito.
+  const mapa = { ...LIB.VISIBILIDADE_CAMPO_EXPERIENCIA, remuneracao: false, motivo_saida: false };
+  const lista = [{ id: "1", entrevista_id: "e", ordem: 1, ...EXP1 }];
+  assert.deepEqual(LIB.experienciasVisiveisAoCliente(lista, mapa), [{ empresa: EXP1.empresa, cargo: EXP1.cargo, remuneracao: null, atividades: EXP1.atividades, motivo_saida: null }]);
+  assert.ok(!LIB.linhasExperienciasParaResumo(lista, mapa).join().includes("R$ 2.100"));
+  assert.deepEqual(LIB.experienciasVisiveisAoCliente([{ id: "1", entrevista_id: "e", ordem: 1, empresa: null, cargo: null, remuneracao: "R$ 5", atividades: null, motivo_saida: null }], { ...mapa, remuneracao: false }), [], "só sobrou campo escondido = linha some");
+
+  // De ponta a ponta: troca UMA linha do mapa e o servidor (IA e portal) obedece.
+  const original = { ...LIB.VISIBILIDADE_CAMPO_EXPERIENCIA };
+  try {
+    LIB.VISIBILIDADE_CAMPO_EXPERIENCIA.remuneracao = false;
+    LIB.VISIBILIDADE_CAMPO_EXPERIENCIA.motivo_saida = false;
+    const db = cenario();
+    const { id } = await entrevistaComExperiencias(db);
+    await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+    const ia = chamadasIa[0].corpo;
+    assert.ok(!ia.includes("R$ 2.100") && !ia.includes("R$ 1.800") && !ia.includes("Fim do contrato") && !ia.includes("Mudou de cidade"), "IA sem os campos escondidos");
+    assert.ok(ia.includes("Metalúrgica Acme") && ia.includes("Operava prensa"), "IA com os campos visíveis");
+    const portal = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
+    const texto = JSON.stringify(portal);
+    assert.ok(!texto.includes("R$") && !texto.includes("Fim do contrato") && !texto.includes("Mudou de cidade"), "portal sem os campos escondidos");
+    assert.deepEqual(portal.experiencias[0], { empresa: EXP1.empresa, cargo: EXP1.cargo, remuneracao: null, atividades: EXP1.atividades, motivo_saida: null });
+    // O analista continua vendo tudo (é o dado dele).
+    assert.equal((await chamar(ENTREVISTA.GET, { params: { id } })).corpo.data.experiencias[0].remuneracao, "R$ 2.100");
+  } finally {
+    Object.assign(LIB.VISIBILIDADE_CAMPO_EXPERIENCIA, original);
+  }
+  assert.ok(Object.values(LIB.VISIBILIDADE_CAMPO_EXPERIENCIA).every((v: unknown) => v === true), "mapa restaurado");
+});
+
+await ok("experiências portal: o cliente vê os cartões (todos os campos) só da candidatura certa; linha em branco e experiência de outra candidatura nunca aparecem", async () => {
+  const db = cenarioPortal();
+  const { id } = await entrevistaComExperiencias(db);
+  await addExp(id); // em branco: descartada ao finalizar
+  await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  const outra = entrevistaPronta(db, CV2, "R2", "99", "2026-10-09T10:00:00.000Z");
+  db.tabelas.entrevista_experiencias.push({ id: "ffffffff-0000-4000-8000-0000000000bb", entrevista_id: outra, ordem: 1, empresa: "EMPRESA DE OUTRA VAGA", cargo: "Cargo X", remuneracao: null, atividades: null, motivo_saida: null });
+  const svc = createServiceClient();
+  const e1 = await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV1, clienteId: "C1" });
+  assert.deepEqual(e1.experiencias, [
+    { empresa: EXP1.empresa, cargo: EXP1.cargo, remuneracao: EXP1.remuneracao, atividades: EXP1.atividades, motivo_saida: EXP1.motivo_saida },
+    { empresa: EXP2.empresa, cargo: EXP2.cargo, remuneracao: EXP2.remuneracao, atividades: EXP2.atividades, motivo_saida: EXP2.motivo_saida },
+  ]);
+  assert.ok(!JSON.stringify(e1).includes("OUTRA VAGA"));
+  assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV2, clienteId: "C1" }), null, "vaga de outro cliente");
+  assert.ok(!Object.keys(e1.experiencias[0]).includes("id"), "sem ids");
+
+  const enc = { id: "99999999-0000-4000-8000-000000000001", cliente_id: "C1", candidato_id: CAND, vaga_id: V1, status: "aguardando" };
+  db.tabelas.encaminhamentos = [enc];
+  logarPortal(db, "cli");
+  const pagina = JSON.stringify(serializar(await Pagina({ params: Promise.resolve({ id: enc.id }) })));
+  assert.ok(pagina.includes("Experiências profissionais"));
+  assert.ok(pagina.includes("Metalúrgica Acme") && pagina.includes("Operador de máquinas") && pagina.includes("Fim do contrato de experiência") && pagina.includes("Transportadora Beta"));
+  assert.ok(!pagina.includes("OUTRA VAGA"));
+  assert.ok(!/bebe/i.test(pagina) && !pagina.includes("socialmente"));
+});
+
+await ok("experiências portal: entrevista sem experiências não desenha o bloco; em andamento nada aparece", async () => {
+  const db = cenario();
+  const { id } = await entrevistaComExperiencias(db);
+  assert.equal(await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI), null, "em andamento");
+  const db2 = cenario();
+  const id2 = await entrevistaPreenchida(db2);
+  await chamar(FINALIZAR.POST, { metodo: "POST", params: { id: id2 } });
+  const e = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
+  assert.deepEqual(e.experiencias, []);
+  void id;
+});
+
+await ok("experiências edição depois de finalizar: refaz o resumo, grava quem editou, e a auditoria leva SÓ posição e nomes dos campos (nunca valores nem empresa)", async () => {
+  const db = cenario();
+  const { id, a, b } = await entrevistaComExperiencias(db);
+  await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  chamadasIa.length = 0;
+  respostaIa = () => "Resumo refeito: tem 28 anos, fumante.";
+  logar(db, "sup1");
+  const r = await patchExp(id, [{ id: b, cargo: "Motorista de caminhão", remuneracao: "R$ 3.333" }, { id: a, empresa: EXP1.empresa }]);
+  assert.equal(r.status, 200);
+  assert.equal(r.corpo.resumo_ok, true);
+  assert.equal(chamadasIa.length, 1, "resumo refeito");
+  assert.ok(chamadasIa[0].corpo.includes("Motorista de caminhão") && chamadasIa[0].corpo.includes("R$ 3.333"), "o resumo novo parte dos dados novos");
+  assert.ok(!chamadasIa[0].corpo.includes("Auxiliar de carga"), "e não dos antigos");
+  const e = db.tabelas.entrevistas_candidato[0];
+  assert.equal(e.resumo_ia, "Resumo refeito: tem 28 anos, fumante.");
+  assert.equal(e.editada_por, "u-sup1");
+  assert.ok(e.editada_em);
+  const log = auditoria(db).find((l: any) => l.acao === "entrevista_editada_apos_finalizar");
+  assert.ok(log);
+  assert.deepEqual(log.detalhes.experiencias_alteradas, [{ posicao: 2, campos: ["cargo", "remuneracao"] }]);
+  assert.deepEqual(log.detalhes.perguntas_alteradas, []);
+  const bruto = JSON.stringify(log.detalhes);
+  for (const dado of ["Motorista", "3.333", "Transportadora", "Metalúrgica", "Acme", "Auxiliar", "R$"]) assert.ok(!bruto.includes(dado), `auditoria sem "${dado}"`);
+
+  chamadasIa.length = 0;
+  const n0 = auditoria(db).length;
+  await patchExp(id, [{ id: b, cargo: "Motorista de caminhão" }]);
+  assert.equal(chamadasIa.length, 0, "sem mudança não gasta IA");
+  assert.equal(auditoria(db).length, n0, "nem audita");
+});
+
+await ok("experiências edição depois de finalizar: não deixa a experiência sem empresa ou cargo (400); remover é explícito, refaz o resumo e audita só a posição", async () => {
+  const db = cenario();
+  const { id, a, b } = await entrevistaComExperiencias(db);
+  await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  chamadasIa.length = 0;
+  const r = await patchExp(id, [{ id: a, cargo: "" }]);
+  assert.equal(r.status, 400);
+  assert.match(r.corpo.error, /^A experiência 1 tem resposta/);
+  assert.equal(exps(db).find((x: any) => x.id === a).cargo, EXP1.cargo, "nada gravado");
+  assert.equal(chamadasIa.length, 0);
+
+  // Omitir a experiência num PATCH NÃO a apaga.
+  await chamar(ENTREVISTA.PATCH, { metodo: "PATCH", params: { id }, corpo: corpoRespostas(db, { idade: { texto: "29" } }) });
+  assert.equal(exps(db).length, 2);
+
+  chamadasIa.length = 0;
+  respostaIa = () => "Resumo sem a primeira experiência, fumante.";
+  logar(db, "sup1");
+  const del = await chamar(EXP_ITEM.DELETE, { metodo: "DELETE", params: { id, expId: a } });
+  assert.equal(del.status, 200);
+  assert.equal(del.corpo.resumo_ok, true);
+  assert.equal(exps(db).length, 1);
+  assert.equal(exps(db)[0].id, b);
+  assert.equal(chamadasIa.length, 1);
+  assert.ok(!chamadasIa[0].corpo.includes("Metalúrgica Acme"), "a removida não vai mais à IA");
+  assert.equal(db.tabelas.entrevistas_candidato[0].editada_por, "u-sup1");
+  const log = auditoria(db).filter((l: any) => l.acao === "entrevista_editada_apos_finalizar").pop();
+  assert.deepEqual(log.detalhes.experiencias_removidas, [1]);
+  assert.ok(!/Metal|Acme|Operador|2\.100/.test(JSON.stringify(log.detalhes)), "auditoria sem conteúdo");
+
+  // Remover linha em branco de entrevista finalizada não é edição de conteúdo: sem IA e sem auditoria.
+  const vazia = await addExp(id);
+  chamadasIa.length = 0;
+  const n0 = auditoria(db).length;
+  assert.equal((await chamar(EXP_ITEM.DELETE, { metodo: "DELETE", params: { id, expId: vazia.id } })).status, 200);
+  assert.equal(chamadasIa.length, 0);
+  assert.equal(auditoria(db).length, n0);
+});
+
+await ok("experiências edição depois de finalizar com a IA fora do ar: o resumo antigo é APAGADO (nunca fica texto velho para o cliente)", async () => {
+  const db = cenario();
+  const { id, a } = await entrevistaComExperiencias(db);
+  await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  assert.ok(db.tabelas.entrevistas_candidato[0].resumo_ia);
+  respostaIa = () => new Error("fora do ar");
+  const r = await patchExp(id, [{ id: a, cargo: "Outro cargo" }]);
+  assert.equal(r.status, 200);
+  assert.equal(r.corpo.resumo_ok, false);
+  assert.equal(db.tabelas.entrevistas_candidato[0].resumo_ia, null);
+  respostaIa = () => new Error("fora do ar");
+  const del = await chamar(EXP_ITEM.DELETE, { metodo: "DELETE", params: { id, expId: a } });
+  assert.equal(del.status, 200);
+  assert.equal(del.corpo.resumo_ok, false);
+  assert.equal(db.tabelas.entrevistas_candidato[0].resumo_ia, null);
+});
+
+await ok("experiências: apagar a entrevista leva as experiências junto (cascade só no banco; aqui, o texto da migration) e o resumo antigo não sobrevive ao Gerar resumo", async () => {
+  const sqlExp = readFileSync("supabase/migration_entrevista_experiencias.sql", "utf8");
+  assert.match(sqlExp, /entrevista_id\s+uuid not null references public\.entrevistas_candidato\(id\) on delete cascade/);
+  const db = cenario();
+  const { id, a } = await entrevistaComExperiencias(db);
+  await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  await patchExp(id, [{ id: a, cargo: "Cargo novo" }]);
+  respostaIa = () => "Resumo novo.";
+  const r = await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
+  assert.equal(r.corpo.resumo_ok, true);
+  assert.ok(JSON.parse(chamadasIa[chamadasIa.length - 1].corpo).messages[0].content.includes("Cargo novo"));
+  assert.ok(db.tabelas.entrevistas_candidato[0].resumo_ia.startsWith("Resumo novo."));
+});
+
+await ok("experiências fonte: cada rota nova tem o gate; mapa de visibilidade definido num único lugar; telas e portal ligados", () => {
+  const ler = (p: string) => readFileSync(p, "utf8");
+  for (const p of ["src/app/api/entrevistas/[id]/experiencias/route.ts", "src/app/api/entrevistas/[id]/experiencias/[expId]/route.ts"]) {
+    assert.match(ler(p), /abrirEntrevista/, p);
+    assert.ok(!/vagas\(/.test(ler(p).replace(/\/\/.*$/gm, "")), p);
+  }
+  // O mapa é definido numa única linha de código; ninguém mais decide visibilidade de campo.
+  const arquivos = ["src/lib/entrevistaEstruturada.ts", "src/lib/entrevistaPortal.ts", "src/lib/entrevistaResumo.ts", "src/lib/entrevistaDados.ts", "src/app/portal/(app)/candidato/[id]/page.tsx",
+    "src/components/EntrevistaExperiencias.tsx", "src/components/ModalEntrevistaEstruturada.tsx", "src/components/EntrevistaPerfil.tsx"];
+  const definicoes = arquivos.filter((p) => /VISIBILIDADE_CAMPO_EXPERIENCIA\s*:\s*Record/.test(ler(p)));
+  assert.deepEqual(definicoes, ["src/lib/entrevistaEstruturada.ts"]);
+  assert.ok(!/VISIBILIDADE_CAMPO_EXPERIENCIA/.test(ler("src/lib/entrevistaPortal.ts")) && !/VISIBILIDADE_CAMPO_EXPERIENCIA/.test(ler("src/lib/entrevistaResumo.ts")), "portal e IA passam pelas funções, não pelo mapa cru");
+  assert.match(ler("src/lib/entrevistaPortal.ts"), /experienciasVisiveisAoCliente\(/);
+  assert.match(ler("src/lib/entrevistaResumo.ts"), /linhasExperienciasParaResumo\(/);
+  assert.match(ler("src/lib/entrevistaDados.ts"), /entrevista_experiencias/);
+  assert.match(ler("src/components/ModalEntrevistaEstruturada.tsx"), /EntrevistaExperiencias/);
+  assert.match(ler("src/components/EntrevistaPerfil.tsx"), /EntrevistaExperiencias/);
+  assert.match(ler("src/components/EntrevistaPerfil.tsx"), /ExperienciasLeitura/);
+  assert.match(ler("src/app/portal/(app)/candidato/[id]/page.tsx"), /entrevista\.experiencias/);
+  assert.ok(!/entrevista_experiencias/.test(ler("src/app/portal/(app)/candidato/[id]/page.tsx")), "a página do portal não consulta a tabela");
+  assert.match(ler("src/components/EntrevistaExperiencias.tsx"), /window\.confirm/);
+  assert.match(ler("src/components/EntrevistaExperiencias.tsx"), /\+ Adicionar experiência/);
 });
 
 console.log(`\n${n} verificações OK`);

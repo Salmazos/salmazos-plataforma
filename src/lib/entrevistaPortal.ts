@@ -1,10 +1,14 @@
 import { createServiceClient } from "@/lib/supabase/server";
+import { COLUNAS_EXPERIENCIA } from "@/lib/entrevistaDados";
 import {
   candidatoFumante,
+  experienciasVisiveisAoCliente,
   filtrarVisiveisAoCliente,
   formatarResposta,
   ordenarRespostas,
   respostaPreenchida,
+  type ExperienciaEntrevista,
+  type ExperienciaParaCliente,
   type RespostaEntrevista,
 } from "@/lib/entrevistaEstruturada";
 
@@ -15,6 +19,7 @@ export interface EntrevistaParaCliente {
   resumo: string | null;
   fumante: boolean;
   respostas: { pergunta: string; resposta: string }[];
+  experiencias: ExperienciaParaCliente[];
 }
 
 // ÚNICO caminho do portal até a entrevista. Alcance: SÓ a candidatura (candidatos_vagas) do cliente logado, e dela a entrevista FINALIZADA
@@ -54,6 +59,13 @@ export async function carregarEntrevistaParaCliente(
     .eq("visivel_cliente", true);
   const visiveis = filtrarVisiveisAoCliente((data ?? []) as RespostaEntrevista[]);
 
+  // Experiências: só pelo mapa de visibilidade por campo (entrevistaEstruturada.ts); linha em branco e campo escondido nunca saem daqui.
+  const { data: exps } = await svc
+    .from("entrevista_experiencias")
+    .select(COLUNAS_EXPERIENCIA)
+    .eq("entrevista_id", (entrevista as { id: string }).id)
+    .order("ordem", { ascending: true });
+
   return {
     finalizada_em: (entrevista as { finalizada_em: string | null }).finalizada_em,
     resumo: (entrevista as { resumo_ia: string | null }).resumo_ia ?? null,
@@ -61,5 +73,6 @@ export async function carregarEntrevistaParaCliente(
     respostas: ordenarRespostas(visiveis)
       .filter(respostaPreenchida)
       .map((r) => ({ pergunta: r.pergunta_texto, resposta: formatarResposta(r) })),
+    experiencias: experienciasVisiveisAoCliente((exps ?? []) as ExperienciaEntrevista[]),
   };
 }

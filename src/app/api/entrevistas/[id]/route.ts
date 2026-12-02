@@ -1,8 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { registrarAuditoria } from "@/lib/audit";
 import { parseBody, entrevistaRespostasSchema } from "@/lib/schemas";
-import { textoRespostaNormalizado, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
-import { COLUNAS_RESPOSTA, carregarEntrevista } from "@/lib/entrevistaDados";
+import {
+  CAMPOS_EXPERIENCIA,
+  experienciaIncompleta,
+  mensagemExperienciasIncompletas,
+  ordenarExperiencias,
+  textoRespostaNormalizado,
+  type CampoExperiencia,
+  type RespostaEntrevista,
+} from "@/lib/entrevistaEstruturada";
+import { COLUNAS_RESPOSTA, carregarEntrevista, carregarExperiencias } from "@/lib/entrevistaDados";
 import { abrirEntrevista } from "@/lib/entrevistaAcesso";
 import { regenerarResumoEntrevista } from "@/lib/entrevistaResumo";
 
@@ -22,8 +30,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
   }
 }
 
-// Salva respostas. Em andamento: autosave silencioso. Finalizada: a edição é permitida, fica na auditoria (quem, quando e QUAIS perguntas, sem
-// copiar o conteúdo — pode ser dado de saúde) e o resumo é refeito. Um resumo antigo nunca sobrevive a uma resposta alterada.
+// Salva respostas e experiências. Em andamento: autosave silencioso. Finalizada: a edição é permitida, fica na auditoria (quem, quando e QUAIS
+// perguntas e a POSIÇÃO e os NOMES DOS CAMPOS das experiências, sem copiar o conteúdo — pode ser dado de saúde ou nome de empresa) e o resumo é
+// refeito. Um resumo antigo nunca sobrevive a uma resposta alterada. Experiência só é removida pela rota DELETE, nunca por omissão aqui.
 export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const { id } = await params;
@@ -40,6 +49,30 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       return NextResponse.json({ error: "Resposta não pertence a esta entrevista." }, { status: 400 });
     }
 
+    // Experiências: valida TUDO antes de gravar qualquer coisa. Campo ausente = não mexe; texto vazio = limpa o campo.
+    const experienciasAtuais = ordenarExperiencias(await carregarExperiencias(svc, id));
+    const expPorId = new Map(experienciasAtuais.map((x, i) => [x.id, { atual: x, posicao: i + 1 }]));
+    if (!parsed.data.experiencias.every((x) => expPorId.has(x.id))) {
+      return NextResponse.json({ error: "Experiência não pertence a esta entrevista." }, { status: 400 });
+    }
+    const mudancasExp: { id: string; posicao: number; campos: CampoExperiencia[]; valores: Partial<Record<CampoExperiencia, string | null>> }[] = [];
+    for (const nova of parsed.data.experiencias) {
+      const { atual, posicao } = expPorId.get(nova.id)!;
+      const valores: Partial<Record<CampoExperiencia, string | null>> = {};
+      for (const campo of CAMPOS_EXPERIENCIA) {
+        if (nova[campo] === undefined) continue;
+        const novo = textoRespostaNormalizado(nova[campo]);
+        if (novo !== textoRespostaNormalizado(atual[campo])) valores[campo] = novo;
+      }
+      const campos = Object.keys(valores) as CampoExperiencia[];
+      if (campos.length === 0) continue;
+      // Depois de finalizada, a experiência editada não pode ficar com resposta e sem empresa ou cargo (o cliente já a enxerga).
+      if (entrevista.status === "finalizada" && experienciaIncompleta({ ...atual, ...valores })) {
+        return NextResponse.json({ error: mensagemExperienciasIncompletas([posicao]) }, { status: 400 });
+      }
+      mudancasExp.push({ id: nova.id, posicao, campos, valores });
+    }
+
     const alteradas: string[] = [];
     for (const nova of parsed.data.respostas) {
       const atual = porId.get(nova.id)!;
@@ -52,8 +85,13 @@ export async function PATCH(request: NextRequest, { params }: Params) {
       alteradas.push(atual.pergunta_texto);
     }
 
+    for (const m of mudancasExp) {
+      const { error } = await svc.from("entrevista_experiencias").update(m.valores).eq("id", m.id).eq("entrevista_id", id);
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+
     let resumoOk: boolean | null = null;
-    if (entrevista.status === "finalizada" && alteradas.length > 0) {
+    if (entrevista.status === "finalizada" && (alteradas.length > 0 || mudancasExp.length > 0)) {
       await svc
         .from("entrevistas_candidato")
         .update({ editada_por: user.id, editada_por_nome: nome, editada_em: new Date().toISOString() })
@@ -65,7 +103,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         acao: "entrevista_editada_apos_finalizar",
         entidade: "entrevista_estruturada",
         entidade_id: id,
-        detalhes: { candidato_id: entrevista.candidato_id, perguntas_alteradas: alteradas, resumo_regerado: resumoOk },
+        detalhes: { candidato_id: entrevista.candidato_id, perguntas_alteradas: alteradas, experiencias_alteradas: mudancasExp.map((m) => ({ posicao: m.posicao, campos: m.campos })), resumo_regerado: resumoOk },
         unidade_id: unidadeId,
       });
     }

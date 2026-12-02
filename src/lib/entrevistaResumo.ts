@@ -1,8 +1,10 @@
 import { createServiceClient } from "@/lib/supabase/server";
+import { carregarExperiencias } from "@/lib/entrevistaDados";
 import {
   SISTEMA_RESUMO,
   candidatoFumante,
   garantirFumanteNoResumo,
+  linhasExperienciasParaResumo,
   linhasParaResumo,
   montarPromptResumo,
   regraViolada,
@@ -12,8 +14,8 @@ import {
 type ServiceClient = ReturnType<typeof createServiceClient>;
 
 // Mesmo padrão e mesmo modelo das demais IAs da plataforma (sem serviço novo). Só recebe `linhas`, que já vêm filtradas
-// pelas perguntas visíveis ao cliente: nem o nome do candidato nem as respostas internas chegam aqui.
-async function chamarIa(linhas: string[], reforco = false): Promise<string> {
+// pelas perguntas visíveis ao cliente (e `experiencias`, pelo mapa de visibilidade dos campos): nem o nome do candidato nem as respostas internas chegam aqui.
+async function chamarIa(linhas: string[], experiencias: string[], reforco = false): Promise<string> {
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -23,9 +25,9 @@ async function chamarIa(linhas: string[], reforco = false): Promise<string> {
     },
     body: JSON.stringify({
       model: "claude-haiku-4-5-20251001",
-      max_tokens: 400,
+      max_tokens: 600,
       system: SISTEMA_RESUMO,
-      messages: [{ role: "user", content: montarPromptResumo(linhas, reforco) }],
+      messages: [{ role: "user", content: montarPromptResumo(linhas, reforco, experiencias) }],
     }),
   });
   const aiData = await response.json();
@@ -53,16 +55,17 @@ export async function regenerarResumoEntrevista(entrevistaId: string, svc: Servi
   await svc.from("entrevistas_candidato").update({ resumo_ia: null, resumo_gerado_em: null }).eq("id", entrevistaId);
 
   const linhas = linhasParaResumo(lista);
-  if (linhas.length === 0) return { ok: true, resumo: null };
+  const experiencias = linhasExperienciasParaResumo(await carregarExperiencias(svc, entrevistaId));
+  if (linhas.length === 0 && experiencias.length === 0) return { ok: true, resumo: null };
 
   try {
     // Barrado pela trava (recomendação, decisão de contratar, nota): UMA segunda tentativa com o prompt reforçado; se barrar de novo, fica sem
     // resumo (o analista gera depois). O log leva só o NOME da regra, nunca o texto (pode ter dado do candidato).
-    let bruto = await chamarIa(linhas);
+    let bruto = await chamarIa(linhas, experiencias);
     let regra = bruto ? regraViolada(bruto) : "vazio";
     if (regra) {
       console.error("[entrevistaResumo] resumo barrado pela regra:", regra, "(tentativa 1)");
-      bruto = await chamarIa(linhas, true);
+      bruto = await chamarIa(linhas, experiencias, true);
       regra = bruto ? regraViolada(bruto) : "vazio";
       if (regra) {
         console.error("[entrevistaResumo] resumo barrado pela regra:", regra, "(tentativa 2)");
