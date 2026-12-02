@@ -1,4 +1,4 @@
--- NÃO APLICADA. Quem aplica é o revisor após o OK do Ölver.
+-- APLICADA em 02/12/2026 pelo revisor.
 --
 -- Entrevista estruturada (Kanban → perfil do candidato → portal do cliente). Migration aditiva: 3 tabelas novas, nenhuma tabela existente
 -- é alterada.

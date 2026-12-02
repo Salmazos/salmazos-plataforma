@@ -91,8 +91,8 @@ async function entrevistaPreenchida(db: any) {
 }
 
 // ── 1. A migration ───────────────────────────────────────────────────────────
-await ok("migration: cabeçalho NÃO APLICADA, 3 tabelas, RLS sem policy, só service_role, LF", () => {
-  assert.equal(sql.split("\n")[0], "-- NÃO APLICADA. Quem aplica é o revisor após o OK do Ölver.");
+await ok("migration: cabeçalho APLICADA em 02/12/2026, 3 tabelas, RLS sem policy, só service_role, LF", () => {
+  assert.equal(sql.split("\n")[0], "-- APLICADA em 02/12/2026 pelo revisor.");
   for (const t of ["entrevista_perguntas", "entrevistas_candidato", "entrevista_respostas"]) {
     assert.ok(ativo.includes(`create table if not exists public.${t}`), t);
     assert.ok(new RegExp(`alter table public\\.${t} enable row level security`).test(ativo), `RLS ${t}`);
