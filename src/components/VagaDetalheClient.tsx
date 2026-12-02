@@ -23,6 +23,7 @@ import { getProximasEtapas, getComportamentoEtapa, getEtapaInfo, getEtapaLabel, 
 import { MOTIVOS_REPROVACAO_CLIENTE } from "@/lib/motivos-reprovacao";
 import type { Vaga, CandidatoVaga, Candidato, MatchDetalhes } from "@/types";
 import { fundoSoLeitura } from "@/lib/fundoDaJanela";
+import ModalEntrevistaEstruturada from "@/components/ModalEntrevistaEstruturada";
 
 type HistoricoModalidade = {
   id: string;
@@ -998,6 +999,7 @@ function CandidatoVagaRow({
   const [calculandoRetencao, setCalculandoRetencao] = useState(false);
   const [tooltipRetencaoVisivel, setTooltipRetencaoVisivel] = useState(false);
   const [modalEntrevistaSalmazos, setModalEntrevistaSalmazos] = useState(false);
+  const [modalEntrevistaEstruturada, setModalEntrevistaEstruturada] = useState(false);
   const [modalMotivoCliente, setModalMotivoCliente] = useState(false);
 
   const etapaInfo = getEtapaInfo(etapa);
@@ -1256,6 +1258,14 @@ function CandidatoVagaRow({
         </div>
       </div>
       <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
+        {etapa === "entrevista_salmazos" && (
+          <button
+            onClick={() => setModalEntrevistaEstruturada(true)}
+            className="text-xs px-2 py-0.5 border border-[#FFB800] text-gray-800 bg-[#FFF8E1] rounded-md hover:bg-[#FFEFB3] transition-colors font-medium"
+          >
+            {"📝"} Entrevista
+          </button>
+        )}
         {c && (
           <Link
             href={`/painel/candidato/${c.id}`}
@@ -1291,6 +1301,14 @@ function CandidatoVagaRow({
           },
         );
       }}
+    />
+
+    <ModalEntrevistaEstruturada
+      isOpen={modalEntrevistaEstruturada}
+      cvId={cv.id}
+      candidatoNome={c?.nome_completo ?? ""}
+      vagaTitulo={vagaTitulo}
+      onClose={() => setModalEntrevistaEstruturada(false)}
     />
 
     <ModalMotivoEtapa

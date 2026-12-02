@@ -15,6 +15,7 @@ import { nomesResponsaveisCandidatoDaUnidade, opcoesResponsavel } from "@/lib/re
 import { Pencil } from "lucide-react";
 import { horaEntrevistaReal, dataEntrevistaParaCliente } from "@/lib/horaEntrevista";
 import { fundoDeFormulario } from "@/lib/fundoDaJanela";
+import ModalEntrevistaEstruturada from "@/components/ModalEntrevistaEstruturada";
 
 type Analista = { id: string; nome_completo: string; email: string };
 
@@ -47,6 +48,7 @@ export default function CandidatoCard({ card, onMover, onVoltar, movendo }: Prop
   const [salvando, setSalvando] = useState(false);
   const [analistas, setAnalistas] = useState<Analista[]>([]);
   const [modalEntrevistaSalmazos, setModalEntrevistaSalmazos] = useState(false);
+  const [modalEntrevistaEstruturada, setModalEntrevistaEstruturada] = useState(false);
   const usuario = useUsuarioLogado();
   const [modalMotivo, setModalMotivo] = useState<{ etapa: string; tipo: "motivo_interno" | "motivo_cliente" } | null>(null);
   const [modalRemarcar, setModalRemarcar] = useState(false);
@@ -260,6 +262,15 @@ export default function CandidatoCard({ card, onMover, onVoltar, movendo }: Prop
           </select>
         </div>
 
+        {card.etapa === "entrevista_salmazos" && (
+          <button
+            onClick={() => setModalEntrevistaEstruturada(true)}
+            className="w-full text-xs py-1 px-2 mb-1.5 border border-[#FFB800] text-gray-800 bg-[#FFF8E1] rounded-md hover:bg-[#FFEFB3] transition-colors font-medium"
+          >
+            {"📝"} Entrevista estruturada
+          </button>
+        )}
+
         {/* Ações */}
         <div className="flex gap-1">
           <button
@@ -316,6 +327,14 @@ export default function CandidatoCard({ card, onMover, onVoltar, movendo }: Prop
             },
           );
         }}
+      />
+
+      <ModalEntrevistaEstruturada
+        isOpen={modalEntrevistaEstruturada}
+        cvId={card.cv_id}
+        candidatoNome={card.nome_completo}
+        vagaTitulo={card.vaga_titulo}
+        onClose={() => setModalEntrevistaEstruturada(false)}
       />
 
       <ModalMotivoEtapa

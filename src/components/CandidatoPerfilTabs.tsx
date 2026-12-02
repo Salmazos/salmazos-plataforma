@@ -7,12 +7,14 @@ import EncaminhamentosSection from "@/components/EncaminhamentosSection";
 import RetencaoSection from "@/components/RetencaoSection";
 import HistoricoCandidato from "@/components/HistoricoCandidato";
 import AvaliacoesPsicologicas from "@/components/AvaliacoesPsicologicas";
+import EntrevistaPerfil from "@/components/EntrevistaPerfil";
 import { formatarData } from "@/lib/utils";
 
-type Tab = "perfil" | "avaliacoes";
+type Tab = "perfil" | "entrevista" | "avaliacoes";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "perfil", label: "Perfil" },
+  { id: "entrevista", label: "Entrevista" },
   { id: "avaliacoes", label: "Avaliações Psicológicas" },
 ];
 
@@ -158,6 +160,8 @@ export default function CandidatoPerfilTabs({ candidato, garantiaInfo, admissaoI
           </div>
         </>
       )}
+
+      {tab === "entrevista" && <EntrevistaPerfil candidatoId={candidato.id} />}
 
       {tab === "avaliacoes" && (
         <AvaliacoesPsicologicas candidatoId={candidato.id} />

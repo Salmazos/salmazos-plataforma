@@ -104,6 +104,7 @@ const INVENTARIO: Record<string, [number, number, number]> = {
   "components/ModalEditarRescisao.tsx": [1, 0, 0],
   "components/ModalEditarVaga.tsx": [0, 0, 2],
   "components/ModalEncaminhamento.tsx": [0, 0, 1],
+  "components/ModalEntrevistaEstruturada.tsx": [1, 0, 0],
   "components/ModalEntrevistaSalmazos.tsx": [1, 0, 0],
   "components/ModalEnviarPacoteEmail.tsx": [1, 0, 0],
   "components/ModalExcluirDocumento.tsx": [1, 0, 0],

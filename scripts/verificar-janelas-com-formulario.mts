@@ -105,6 +105,7 @@ const JANELAS: Record<string, number> = {
   "ModalEditarRescisao.tsx": 1,
   "ModalEditarVaga.tsx": 2,
   "ModalEncaminhamento.tsx": 1,
+  "ModalEntrevistaEstruturada.tsx": 1,
   "ModalEntrevistaSalmazos.tsx": 1,
   "ModalEnviarPacoteEmail.tsx": 1,
   "ModalExcluirDocumento.tsx": 1,

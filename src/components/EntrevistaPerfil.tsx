@@ -1,0 +1,129 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { formatarResposta, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
+import EntrevistaCampos, { SeloVisibilidade, corpoPatch, valoresIniciais, type ValoresEntrevista } from "@/components/EntrevistaCampos";
+
+interface EntrevistaPerfilItem {
+  id: string;
+  status: "em_andamento" | "finalizada";
+  vaga_titulo: string;
+  iniciada_por_nome: string | null;
+  ciente_em: string | null;
+  finalizada_em: string | null;
+  resumo_ia: string | null;
+  editada_por_nome: string | null;
+  editada_em: string | null;
+  respostas: RespostaEntrevista[];
+}
+
+const data = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
+
+// Aba "Entrevista" do perfil: o analista vê TODAS as respostas (as internas marcadas com 🔒) e pode corrigir depois de finalizada;
+// salvar refaz o resumo e registra quem mudou e quando.
+export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string }) {
+  const [itens, setItens] = useState<EntrevistaPerfilItem[] | null>(null);
+  const [erro, setErro] = useState("");
+  const [editando, setEditando] = useState<string | null>(null);
+  const [valores, setValores] = useState<ValoresEntrevista>({});
+  const [ocupado, setOcupado] = useState(false);
+  const [aviso, setAviso] = useState("");
+
+  const carregar = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/candidatos/${candidatoId}/entrevistas`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Erro ao carregar.");
+      setItens(json.data ?? []);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Erro ao carregar.");
+    }
+  }, [candidatoId]);
+
+  useEffect(() => { carregar(); }, [carregar]);
+
+  const salvar = async (item: EntrevistaPerfilItem) => {
+    setOcupado(true); setErro(""); setAviso("");
+    try {
+      const res = await fetch(`/api/entrevistas/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpoPatch(valores)) });
+      const json = await res.json();
+      if (!res.ok) { setErro(json.error ?? "Não foi possível salvar."); return; }
+      if (json.resumo_ok === false) setAviso("Respostas salvas, mas o resumo não pôde ser gerado agora. Use \"Gerar resumo\".");
+      setEditando(null);
+      await carregar();
+    } finally { setOcupado(false); }
+  };
+
+  const gerarResumo = async (item: EntrevistaPerfilItem) => {
+    setOcupado(true); setAviso("");
+    try {
+      const res = await fetch(`/api/entrevistas/${item.id}/finalizar`, { method: "POST" });
+      const json = await res.json();
+      if (res.ok && json.resumo_ok === false) setAviso("Não foi possível gerar o resumo agora.");
+      await carregar();
+    } finally { setOcupado(false); }
+  };
+
+  if (itens === null) return <p style={{ fontSize: 13, color: "#6B7280" }}>{erro || "Carregando…"}</p>;
+  if (itens.length === 0) return <p style={{ fontSize: 13, color: "#6B7280" }}>Nenhuma entrevista estruturada registrada. Inicie pelo Kanban ou pela tela da vaga.</p>;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 760 }}>
+      {erro && <p style={{ background: "#FEF2F2", color: "#B91C1C", borderRadius: 8, padding: "8px 12px", fontSize: 13 }}>{erro}</p>}
+      {aviso && <p style={{ background: "#FFFBEB", color: "#92400E", borderRadius: 8, padding: "8px 12px", fontSize: 13 }}>{aviso}</p>}
+      {itens.map((e) => (
+        <div key={e.id} style={{ background: "#fff", borderRadius: 12, padding: 18, boxShadow: "0 1px 3px rgba(0,0,0,0.08)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginBottom: 10 }}>
+            <div>
+              <p style={{ fontSize: 14, fontWeight: 700, color: "#111827", margin: 0 }}>Vaga: {e.vaga_titulo}</p>
+              <p style={{ fontSize: 11, color: "#9CA3AF", margin: "2px 0 0" }}>
+                {e.status === "finalizada" ? `Finalizada em ${data(e.finalizada_em)}` : "Em andamento"} · por {e.iniciada_por_nome ?? "—"} · ciência do candidato em {data(e.ciente_em)}
+              </p>
+              {e.editada_em && <p style={{ fontSize: 11, color: "#9CA3AF", margin: "2px 0 0" }}>Editada por {e.editada_por_nome ?? "—"} em {data(e.editada_em)}</p>}
+            </div>
+            {e.status === "finalizada" && editando !== e.id && (
+              <button type="button" onClick={() => { setEditando(e.id); setValores(valoresIniciais(e.respostas)); setAviso(""); }} style={{ border: "1px solid #E5E7EB", background: "#fff", borderRadius: 8, padding: "5px 12px", fontSize: 12, cursor: "pointer", alignSelf: "flex-start" }}>
+                Editar respostas
+              </button>
+            )}
+          </div>
+
+          {e.status === "finalizada" && (
+            e.resumo_ia ? (
+              <div style={{ background: "#F5F3FF", borderRadius: 10, padding: "10px 14px", fontSize: 13, color: "#374151", lineHeight: 1.55, marginBottom: 12 }}>
+                <p style={{ fontSize: 10, fontWeight: 700, color: "#6B46C1", margin: "0 0 4px" }}>RESUMO · GERADO POR IA (só com as respostas visíveis ao cliente)</p>
+                {e.resumo_ia}
+              </div>
+            ) : (
+              <p style={{ fontSize: 12, color: "#6B7280", marginBottom: 12 }}>
+                Sem resumo.{" "}
+                <button type="button" disabled={ocupado} onClick={() => gerarResumo(e)} style={{ border: "none", background: "none", color: "#1D6FA4", cursor: "pointer", textDecoration: "underline", fontSize: 12 }}>Gerar resumo</button>
+              </p>
+            )
+          )}
+
+          {editando === e.id ? (
+            <>
+              <EntrevistaCampos respostas={e.respostas} valores={valores} onChange={(id, v) => setValores((x) => ({ ...x, [id]: v }))} />
+              <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
+                <button type="button" onClick={() => setEditando(null)} style={{ border: "1px solid #E5E7EB", background: "#fff", borderRadius: 8, padding: "7px 16px", fontSize: 13, cursor: "pointer" }}>Cancelar</button>
+                <button type="button" disabled={ocupado} onClick={() => salvar(e)} style={{ border: "none", background: "#FFB800", borderRadius: 8, padding: "7px 18px", fontSize: 13, fontWeight: 700, cursor: "pointer", opacity: ocupado ? 0.5 : 1 }}>
+                  {ocupado ? "Salvando…" : "Salvar e refazer resumo"}
+                </button>
+              </div>
+            </>
+          ) : (
+            <dl style={{ margin: 0, display: "grid", gap: 8 }}>
+              {e.respostas.map((r) => (
+                <div key={r.id} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "baseline" }}>
+                  <dt style={{ fontSize: 12, color: "#6B7280", minWidth: 260, flex: "0 1 320px" }}>{r.pergunta_texto} <SeloVisibilidade visivel={r.visivel_cliente} /></dt>
+                  <dd style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "#111827" }}>{formatarResposta(r) || <span style={{ color: "#9CA3AF", fontWeight: 400 }}>sem resposta</span>}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}

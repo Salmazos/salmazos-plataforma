@@ -1,0 +1,83 @@
+"use client";
+
+import type { RespostaEntrevista } from "@/lib/entrevistaEstruturada";
+
+export type ValorResposta = { sim: boolean | null; texto: string };
+export type ValoresEntrevista = Record<string, ValorResposta>;
+
+export function valoresIniciais(respostas: RespostaEntrevista[]): ValoresEntrevista {
+  return Object.fromEntries(respostas.map((r) => [r.id, { sim: r.resposta_sim_nao, texto: r.resposta_texto ?? "" }]));
+}
+
+export function corpoPatch(valores: ValoresEntrevista) {
+  return { respostas: Object.entries(valores).map(([id, v]) => ({ id, resposta_sim_nao: v.sim, resposta_texto: v.texto.trim() ? v.texto : null })) };
+}
+
+export function SeloVisibilidade({ visivel }: { visivel: boolean }) {
+  return (
+    <span
+      title={visivel ? "O cliente vê esta resposta no portal" : "Interna: o cliente não vê esta resposta"}
+      style={{ fontSize: 10, fontWeight: 700, padding: "1px 6px", borderRadius: 999, background: visivel ? "#ECFDF5" : "#F3F4F6", color: visivel ? "#047857" : "#6B7280" }}
+    >
+      {visivel ? "👁 cliente vê" : "🔒 interna"}
+    </span>
+  );
+}
+
+const campo: React.CSSProperties = { width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "7px 10px", fontSize: 13, boxSizing: "border-box" };
+
+// Editor controlado das respostas: Sim/Não e/ou texto conforme o tipo da pergunta (copiado na entrevista).
+export default function EntrevistaCampos({
+  respostas,
+  valores,
+  onChange,
+}: {
+  respostas: RespostaEntrevista[];
+  valores: ValoresEntrevista;
+  onChange: (id: string, v: ValorResposta) => void;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      {respostas.map((r) => {
+        const v = valores[r.id] ?? { sim: null, texto: "" };
+        const temSimNao = r.tipo_resposta !== "texto";
+        const temTexto = r.tipo_resposta !== "sim_nao";
+        return (
+          <div key={r.id}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 5, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 13, fontWeight: 600, color: "#111827" }}>{r.pergunta_texto}</span>
+              <SeloVisibilidade visivel={r.visivel_cliente} />
+            </div>
+            {temSimNao && (
+              <div style={{ display: "flex", gap: 8, marginBottom: temTexto ? 6 : 0 }}>
+                {[true, false].map((opcao) => (
+                  <button
+                    key={String(opcao)}
+                    type="button"
+                    onClick={() => onChange(r.id, { ...v, sim: v.sim === opcao ? null : opcao })}
+                    style={{
+                      padding: "5px 18px", borderRadius: 8, fontSize: 13, fontWeight: 600, cursor: "pointer",
+                      border: v.sim === opcao ? "2px solid #FFB800" : "1px solid #E5E7EB",
+                      background: v.sim === opcao ? "#FFF8E1" : "#fff", color: "#111827",
+                    }}
+                  >
+                    {opcao ? "Sim" : "Não"}
+                  </button>
+                ))}
+              </div>
+            )}
+            {temTexto && (
+              <input
+                value={v.texto}
+                maxLength={1000}
+                placeholder={temSimNao ? "Detalhe (opcional)" : "Resposta"}
+                onChange={(e) => onChange(r.id, { ...v, texto: e.target.value })}
+                style={campo}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
