@@ -283,7 +283,7 @@ export default async function PortalCandidatoPage({ params }: Props) {
                       {x.inicio && (
                         <InfoItem
                           label={ROTULO_CAMPO_EXPERIENCIA.periodo}
-                          value={`${formatarData(x.inicio, x.inicio_so_mes)} a ${x.fim ? formatarData(x.fim, x.fim_so_mes) : "até o momento"}`}
+                          value={`${formatarData(x.inicio, x.inicio_so_mes, x.inicio_so_ano)} a ${x.fim ? formatarData(x.fim, x.fim_so_mes, x.fim_so_ano) : "até o momento"}`}
                         />
                       )}
                     </dl>

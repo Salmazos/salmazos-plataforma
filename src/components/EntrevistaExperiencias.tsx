@@ -92,8 +92,8 @@ export default function EntrevistaExperiencias({
                     {ROTULO_CAMPO_EXPERIENCIA.periodo} <SeloVisibilidade visivel={VISIBILIDADE_CAMPO_EXPERIENCIA.periodo} />
                   </span>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <input aria-label="Início" value={v.inicio} maxLength={10} placeholder="Início: dd/mm/aaaa ou mm/aaaa" onChange={(e) => onChange(x.id, { ...v, inicio: e.target.value })} style={{ ...campo, flex: "1 1 180px", width: "auto" }} />
-                    <input aria-label="Fim" value={v.fim} maxLength={10} placeholder="Fim (vazio = até o momento)" onChange={(e) => onChange(x.id, { ...v, fim: e.target.value })} style={{ ...campo, flex: "1 1 180px", width: "auto" }} />
+                    <input aria-label="Início" value={v.inicio} maxLength={10} placeholder="Início: dd/mm/aaaa, mm/aaaa ou aaaa" onChange={(e) => onChange(x.id, { ...v, inicio: e.target.value })} style={{ ...campo, flex: "1 1 230px", width: "auto" }} />
+                    <input aria-label="Fim" value={v.fim} maxLength={10} placeholder="Fim: dd/mm/aaaa, mm/aaaa ou aaaa (vazio = até o momento)" onChange={(e) => onChange(x.id, { ...v, fim: e.target.value })} style={{ ...campo, flex: "1 1 230px", width: "auto" }} />
                   </div>
                   {!v.inicio.trim() && !v.fim.trim() && (
                     <p style={{ fontSize: 11, color: "#9CA3AF", margin: "3px 0 0" }}>Opcional. Com o período, o relatório mostra o tempo na empresa.</p>
@@ -140,7 +140,7 @@ export function ExperienciasLeitura({ experiencias }: { experiencias: Experienci
                 <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "baseline" }}>
                   <dt style={{ fontSize: 12, color: "#6B7280", minWidth: 140 }}>{ROTULO_CAMPO_EXPERIENCIA.periodo} <SeloVisibilidade visivel={VISIBILIDADE_CAMPO_EXPERIENCIA.periodo} /></dt>
                   <dd style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "#111827" }}>
-                    {x.inicio ? `${formatarData(x.inicio, x.inicio_so_mes)} a ${x.fim ? formatarData(x.fim, x.fim_so_mes) : "até o momento"}` : `até ${formatarData(x.fim, x.fim_so_mes)}`}
+                    {x.inicio ? `${formatarData(x.inicio, x.inicio_so_mes, x.inicio_so_ano)} a ${x.fim ? formatarData(x.fim, x.fim_so_mes, x.fim_so_ano) : "até o momento"}` : `até ${formatarData(x.fim, x.fim_so_mes, x.fim_so_ano)}`}
                   </dd>
                 </div>
               )}

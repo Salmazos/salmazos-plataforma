@@ -2222,9 +2222,10 @@ export const entrevistaRespostasSchema = z
           remuneracao: campoExperiencia("remuneracao"),
           atividades: campoExperiencia("atividades"),
           motivo_saida: campoExperiencia("motivo_saida"),
-          // Texto como digitado ("dd/mm/aaaa" ou "mm/aaaa"); a rota interpreta e valida.
-          inicio: z.string().max(10, "Data inválida.").nullable().optional(),
-          fim: z.string().max(10, "Data inválida.").nullable().optional(),
+          // Texto como digitado ("dd/mm/aaaa", "mm/aaaa" ou "aaaa"); a rota interpreta e valida (e devolve a mensagem clara em português).
+          // O limite só barra lixo muito longo: "abril de 2022" tem que chegar à rota para ganhar a mensagem certa.
+          inicio: z.string().max(40, "Data inválida.").nullable().optional(),
+          fim: z.string().max(40, "Data inválida.").nullable().optional(),
         })
       )
       .max(MAX_EXPERIENCIAS, `No máximo ${MAX_EXPERIENCIAS} experiências.`)

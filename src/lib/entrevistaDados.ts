@@ -8,7 +8,7 @@ export const COLUNAS_ENTREVISTA =
 export const COLUNAS_RESPOSTA =
   "id, entrevista_id, pergunta_id, ordem, chave, pergunta_texto, tipo_resposta, visivel_cliente, resposta_sim_nao, resposta_texto";
 
-export const COLUNAS_EXPERIENCIA = "id, entrevista_id, ordem, empresa, cargo, remuneracao, atividades, motivo_saida, inicio, inicio_so_mes, fim, fim_so_mes";
+export const COLUNAS_EXPERIENCIA = "id, entrevista_id, ordem, empresa, cargo, remuneracao, atividades, motivo_saida, inicio, inicio_so_mes, inicio_so_ano, fim, fim_so_mes, fim_so_ano";
 
 export interface EntrevistaLinha {
   id: string;

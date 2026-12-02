@@ -10,12 +10,12 @@ export function valoresIniciais(respostas: RespostaEntrevista[]): ValoresEntrevi
   return Object.fromEntries(respostas.map((r) => [r.id, { sim: r.resposta_sim_nao, texto: r.resposta_texto ?? "" }]));
 }
 
-// Início e fim ficam como o analista digita ("dd/mm/aaaa" ou "mm/aaaa"); o servidor interpreta.
+// Início e fim ficam como o analista digita ("dd/mm/aaaa", "mm/aaaa" ou "aaaa"); o servidor interpreta.
 export type ValoresExperiencia = Record<CampoExperiencia, string> & { inicio: string; fim: string };
 export type ValoresExperiencias = Record<string, ValoresExperiencia>;
 
 export function valoresExperienciasIniciais(experiencias: ExperienciaEntrevista[]): ValoresExperiencias {
-  return Object.fromEntries(experiencias.map((x) => [x.id, { ...(Object.fromEntries(CAMPOS_EXPERIENCIA.map((c) => [c, x[c] ?? ""])) as Record<CampoExperiencia, string>), inicio: formatarData(x.inicio, x.inicio_so_mes), fim: formatarData(x.fim, x.fim_so_mes) }]));
+  return Object.fromEntries(experiencias.map((x) => [x.id, { ...(Object.fromEntries(CAMPOS_EXPERIENCIA.map((c) => [c, x[c] ?? ""])) as Record<CampoExperiencia, string>), inicio: formatarData(x.inicio, x.inicio_so_mes, x.inicio_so_ano), fim: formatarData(x.fim, x.fim_so_mes, x.fim_so_ano) }]));
 }
 
 // Corpo do PATCH: respostas e, quando informadas, as experiências (editadas por id; remover é a rota DELETE).

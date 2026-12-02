@@ -112,8 +112,10 @@ export interface ExperienciaEntrevista {
   motivo_saida: string | null;
   inicio: string | null; // date "aaaa-mm-dd"
   inicio_so_mes: boolean;
+  inicio_so_ano: boolean;
   fim: string | null;
   fim_so_mes: boolean;
+  fim_so_ano: boolean;
 }
 
 export type CamposExperiencia = Record<CampoExperiencia, string | null>;
@@ -156,11 +158,21 @@ export interface ExperienciaParaCliente {
   motivo_saida: string | null;
   inicio: string | null;
   inicio_so_mes: boolean;
+  inicio_so_ano: boolean;
   fim: string | null;
   fim_so_mes: boolean;
+  fim_so_ano: boolean;
 }
 
-type EntradaExperiencia = Partial<CamposExperiencia> & { id?: string; inicio?: string | null; inicio_so_mes?: boolean | null; fim?: string | null; fim_so_mes?: boolean | null };
+type EntradaExperiencia = Partial<CamposExperiencia> & {
+  id?: string;
+  inicio?: string | null;
+  inicio_so_mes?: boolean | null;
+  inicio_so_ano?: boolean | null;
+  fim?: string | null;
+  fim_so_mes?: boolean | null;
+  fim_so_ano?: boolean | null;
+};
 
 // Fronteira de privacidade das experiências: linha em branco some; campo marcado FALSE no mapa vira null (nunca sai). Portal e relatório
 // passam por aqui. Esta versão mantém o `id` (só o servidor a usa, para casar o texto reescrito pela IA); o portal usa a de baixo, sem id.
@@ -174,9 +186,12 @@ export function experienciasVisiveisComId(
       for (const c of CAMPOS_EXPERIENCIA) saida[c] = mapa[c] === true ? textoDoCampo(e, c) : null;
       const periodoVisivel = mapa.periodo === true;
       saida.inicio = periodoVisivel ? (e.inicio ?? null) : null;
-      saida.inicio_so_mes = periodoVisivel && !!e.inicio && e.inicio_so_mes === true;
+      // Só uma precisão por data: se o banco trouxer as duas marcas (não deveria), vale a mais grossa (ano).
+      saida.inicio_so_ano = periodoVisivel && !!e.inicio && e.inicio_so_ano === true;
+      saida.inicio_so_mes = periodoVisivel && !!e.inicio && e.inicio_so_mes === true && !saida.inicio_so_ano;
       saida.fim = periodoVisivel ? (e.fim ?? null) : null;
-      saida.fim_so_mes = periodoVisivel && !!e.fim && e.fim_so_mes === true;
+      saida.fim_so_ano = periodoVisivel && !!e.fim && e.fim_so_ano === true;
+      saida.fim_so_mes = periodoVisivel && !!e.fim && e.fim_so_mes === true && !saida.fim_so_ano;
       return saida;
     })
     .filter((e) => !experienciaEmBranco(e));

@@ -10,7 +10,7 @@ import {
   type RespostaEntrevista,
 } from "@/lib/entrevistaEstruturada";
 import { COLUNAS_RESPOSTA, carregarEntrevista, carregarExperiencias } from "@/lib/entrevistaDados";
-import { fimAntesDoInicio, interpretarPeriodo, type PeriodoData } from "@/lib/entrevistaPeriodo";
+import { fimAntesDoInicio, interpretarPeriodo, MENSAGEM_PERIODO_INVALIDO, type PeriodoData } from "@/lib/entrevistaPeriodo";
 import { abrirEntrevista } from "@/lib/entrevistaAcesso";
 import { regenerarResumoEntrevista } from "@/lib/entrevistaResumo";
 
@@ -64,19 +64,25 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         const novo = textoRespostaNormalizado(nova[campo]);
         if (novo !== textoRespostaNormalizado(atual[campo])) valores[campo] = novo;
       }
-      // Período (opcional): "dd/mm/aaaa" ou "mm/aaaa"; só mês grava o dia 1 e marca *_so_mes. Vazio limpa (fim vazio = "até o momento").
-      let inicio: PeriodoData | null = atual.inicio ? { iso: atual.inicio.slice(0, 10), soMes: atual.inicio_so_mes === true } : null;
-      let fim: PeriodoData | null = atual.fim ? { iso: atual.fim.slice(0, 10), soMes: atual.fim_so_mes === true } : null;
+      // Período (opcional): "dd/mm/aaaa", "mm/aaaa" ou só "aaaa"; só mês grava o dia 1 e marca *_so_mes; só ano grava 1º de janeiro e marca *_so_ano
+      // (nunca as duas marcas juntas: sempre gravadas em par). Vazio limpa (fim vazio = "até o momento").
+      let inicio: PeriodoData | null = atual.inicio ? { iso: atual.inicio.slice(0, 10), soMes: atual.inicio_so_mes === true && atual.inicio_so_ano !== true, soAno: atual.inicio_so_ano === true } : null;
+      let fim: PeriodoData | null = atual.fim ? { iso: atual.fim.slice(0, 10), soMes: atual.fim_so_mes === true && atual.fim_so_ano !== true, soAno: atual.fim_so_ano === true } : null;
       for (const campo of ["inicio", "fim"] as const) {
         if (nova[campo] === undefined) continue;
         const lido = interpretarPeriodo(nova[campo]);
         if (!lido.ok) {
-          return NextResponse.json({ error: `Experiência ${posicao}: ${campo === "inicio" ? "início" : "fim"} inválido. Use dd/mm/aaaa ou mm/aaaa.` }, { status: 400 });
+          return NextResponse.json({ error: `Experiência ${posicao}: ${campo === "inicio" ? "início" : "fim"} inválido. ${MENSAGEM_PERIODO_INVALIDO}` }, { status: 400 });
         }
         const vigente = campo === "inicio" ? inicio : fim;
-        if ((lido.valor?.iso ?? null) === (vigente?.iso ?? null) && (lido.valor?.soMes ?? false) === (vigente?.soMes ?? false)) continue;
+        if (
+          (lido.valor?.iso ?? null) === (vigente?.iso ?? null) &&
+          (lido.valor?.soMes ?? false) === (vigente?.soMes ?? false) &&
+          (lido.valor?.soAno ?? false) === (vigente?.soAno ?? false)
+        ) continue;
         valores[campo] = lido.valor?.iso ?? null;
         valores[`${campo}_so_mes`] = lido.valor?.soMes ?? false;
+        valores[`${campo}_so_ano`] = lido.valor?.soAno ?? false;
         if (campo === "inicio") inicio = lido.valor;
         else fim = lido.valor;
       }

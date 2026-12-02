@@ -10,7 +10,7 @@ import {
   type ExperienciaParaCliente,
   type RespostaEntrevista,
 } from "@/lib/entrevistaEstruturada";
-import { formatarData, formatarTempo, mesesEntre } from "@/lib/entrevistaPeriodo";
+import { formatarData, formatarTempo, mesesEntre, tempoCalculavel, type PeriodoData } from "@/lib/entrevistaPeriodo";
 
 export type ExperienciaDoRelatorio = ExperienciaParaCliente & { id: string };
 
@@ -137,10 +137,14 @@ function ordenarMaisRecentePrimeiro(lista: ExperienciaDoRelatorio[]): Experienci
 
 function periodo(e: ExperienciaDoRelatorio): string {
   if (!e.inicio) return "";
-  const inicio = formatarData(e.inicio, e.inicio_so_mes);
+  const inicio = formatarData(e.inicio, e.inicio_so_mes, e.inicio_so_ano);
   if (!e.fim) return ` desde ${inicio}, até o momento`;
-  const tempo = formatarTempo(mesesEntre({ iso: e.inicio, soMes: e.inicio_so_mes }, { iso: e.fim, soMes: e.fim_so_mes }));
-  return ` durante ${tempo}, no período de ${inicio} a ${formatarData(e.fim, e.fim_so_mes)}`;
+  const fim = formatarData(e.fim, e.fim_so_mes, e.fim_so_ano);
+  const de: PeriodoData = { iso: e.inicio, soMes: e.inicio_so_mes, soAno: e.inicio_so_ano };
+  const ate: PeriodoData = { iso: e.fim, soMes: e.fim_so_mes, soAno: e.fim_so_ano };
+  // Só se calcula o tempo quando início e fim têm precisão de dia ou mês: com só o ano de um dos lados o número seria chute.
+  if (!tempoCalculavel(de, ate)) return ` no período de ${inicio} a ${fim}`;
+  return ` durante ${formatarTempo(mesesEntre(de, ate))}, no período de ${inicio} a ${fim}`;
 }
 
 function paragrafoExperiencia(e: ExperienciaDoRelatorio, melhorados: Record<string, string>): string {

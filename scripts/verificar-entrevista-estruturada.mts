@@ -398,7 +398,7 @@ const R = (chave: string, tipo: "sim_nao" | "texto" | "sim_nao_texto", v: { sim?
   resposta_sim_nao: v.sim ?? null, resposta_texto: v.texto ?? null,
 });
 const X = (id: string, o: Record<string, unknown>) => ({
-  id, empresa: null, cargo: null, remuneracao: null, atividades: null, motivo_saida: null, inicio: null, inicio_so_mes: false, fim: null, fim_so_mes: false, ...o,
+  id, empresa: null, cargo: null, remuneracao: null, atividades: null, motivo_saida: null, inicio: null, inicio_so_mes: false, inicio_so_ano: false, fim: null, fim_so_mes: false, fim_so_ano: false, ...o,
 });
 const montar = (dados: Record<string, unknown>) => conferir(REL.montarRelatorio({ nome: "Fulana de Tal", cargoVaga: null, respostas: [], experiencias: [], ...dados }));
 
@@ -436,7 +436,7 @@ await ok("relatório (Modelo 1): o sistema monta o texto com os dados como digit
   const experiencias = MODELO1_EXPERIENCIAS.map((e, i) => {
     const ini = PER.interpretarPeriodo(e.inicio).valor;
     const fim = PER.interpretarPeriodo(e.fim).valor;
-    return X(`x${i}`, { ...e, inicio: ini.iso, inicio_so_mes: ini.soMes, fim: fim.iso, fim_so_mes: fim.soMes });
+    return X(`x${i}`, { ...e, inicio: ini.iso, inicio_so_mes: ini.soMes, inicio_so_ano: ini.soAno, fim: fim.iso, fim_so_mes: fim.soMes, fim_so_ano: fim.soAno });
   });
   const texto = montar({ nome: "Driele Mota Barbosa", cargoVaga: "Costureira", respostas, experiencias });
   assert.equal(texto, MODELO1_ESPERADO);
@@ -571,11 +571,11 @@ await ok("relatório: experiência — sem datas, fim vazio ('até o momento'), 
 });
 
 await ok("período: interpretar dd/mm/aaaa e mm/aaaa, recusar o resto; tempo arredondado (15 dias sobe um mês); fim antes do início", () => {
-  assert.deepEqual(PER.interpretarPeriodo("14/03/2022"), { ok: true, valor: { iso: "2022-03-14", soMes: false } });
-  assert.deepEqual(PER.interpretarPeriodo("3/2022"), { ok: true, valor: { iso: "2022-03-01", soMes: true } });
-  assert.deepEqual(PER.interpretarPeriodo("03/2022"), { ok: true, valor: { iso: "2022-03-01", soMes: true } });
+  assert.deepEqual(PER.interpretarPeriodo("14/03/2022"), { ok: true, valor: { iso: "2022-03-14", soMes: false, soAno: false } });
+  assert.deepEqual(PER.interpretarPeriodo("3/2022"), { ok: true, valor: { iso: "2022-03-01", soMes: true, soAno: false } });
+  assert.deepEqual(PER.interpretarPeriodo("03/2022"), { ok: true, valor: { iso: "2022-03-01", soMes: true, soAno: false } });
   assert.deepEqual(PER.interpretarPeriodo("  "), { ok: true, valor: null });
-  for (const ruim of ["31/02/2022", "2022", "13/2022", "00/2022", "32/01/2022", "abc", "1/1/22", "14-03-2022", "14/03/1800"]) assert.equal(PER.interpretarPeriodo(ruim).ok, false, ruim);
+  for (const ruim of ["31/02/2022", "13/2022", "00/2022", "32/01/2022", "abc", "1/1/22", "14-03-2022", "14/03/1800"]) assert.equal(PER.interpretarPeriodo(ruim).ok, false, ruim);
   assert.equal(PER.formatarData("2022-03-14", false), "14/03/2022");
   assert.equal(PER.formatarData("2022-03-01", true), "03/2022");
   const t = (a: string, b: string) => PER.formatarTempo(PER.mesesEntre(PER.interpretarPeriodo(a).valor, PER.interpretarPeriodo(b).valor));
@@ -591,6 +591,68 @@ await ok("período: interpretar dd/mm/aaaa e mm/aaaa, recusar o resto; tempo arr
   assert.ok(PER.fimAntesDoInicio(PER.interpretarPeriodo("10/05/2022").valor, PER.interpretarPeriodo("09/05/2022").valor));
   assert.ok(!PER.fimAntesDoInicio(PER.interpretarPeriodo("10/05/2022").valor, PER.interpretarPeriodo("05/2022").valor), "mesmo mês, só mês: não é erro");
   assert.ok(PER.fimAntesDoInicio(PER.interpretarPeriodo("05/2022").valor, PER.interpretarPeriodo("04/2022").valor));
+});
+
+await ok("período só com o ano: '1998' e ' 1998 ' valem (1º de janeiro + marca de ano); '98', '1800', '2999', 'abril de 2022', '2 anos' são recusados; fim antes do início respeita a menor precisão", () => {
+  const p = (t: string) => PER.interpretarPeriodo(t).valor;
+  assert.deepEqual(PER.interpretarPeriodo("1998"), { ok: true, valor: { iso: "1998-01-01", soMes: false, soAno: true } });
+  assert.deepEqual(PER.interpretarPeriodo(" 1998 "), { ok: true, valor: { iso: "1998-01-01", soMes: false, soAno: true } });
+  assert.deepEqual(PER.interpretarPeriodo("03/2022"), { ok: true, valor: { iso: "2022-03-01", soMes: true, soAno: false } });
+  assert.deepEqual(PER.interpretarPeriodo("14/03/2022"), { ok: true, valor: { iso: "2022-03-14", soMes: false, soAno: false } });
+  for (const ruim of ["98", "1800", "1949", "2999", "abril de 2022", "2 anos", "199", "19988", "1998.", "ano 1998", "-1998"]) assert.equal(PER.interpretarPeriodo(ruim).ok, false, ruim);
+  assert.equal(PER.interpretarPeriodo("1950").ok, true, "1950 é o menor ano aceito");
+  assert.equal(PER.interpretarPeriodo("2030", 2030).ok, true, "o ano atual vale");
+  assert.equal(PER.interpretarPeriodo("2031", 2030).ok, false, "depois do ano atual não");
+  assert.equal(PER.interpretarPeriodo("").ok && PER.interpretarPeriodo("").valor === null, true, "vazio continua sendo 'sem data'");
+  assert.match(PER.MENSAGEM_PERIODO_INVALIDO, /Use dd\/mm\/aaaa, mm\/aaaa ou só o ano com 4 números/);
+
+  assert.deepEqual(["1998", "03/2022", "14/03/2022"].map((t) => PER.precisaoDe(p(t))), ["ano", "mes", "dia"]);
+  assert.equal(PER.formatarData("1998-01-01", false, true), "1998");
+  assert.equal(PER.formatarData("1998-01-01", true, false), "01/1998");
+  assert.equal(PER.formatarData("2022-03-14", false), "14/03/2022", "sem o 3º argumento continua valendo");
+
+  assert.ok(PER.fimAntesDoInicio(p("2022"), p("2021")));
+  assert.ok(!PER.fimAntesDoInicio(p("2022"), p("2022")));
+  assert.ok(!PER.fimAntesDoInicio(p("2022"), p("03/2022")), "ano contra ano: mesmo ano não é erro");
+  assert.ok(!PER.fimAntesDoInicio(p("14/03/2022"), p("2022")));
+  assert.ok(PER.fimAntesDoInicio(p("14/03/2022"), p("2021")));
+  assert.ok(PER.fimAntesDoInicio(p("05/2022"), p("04/2022")), "mês contra mês");
+  assert.ok(!PER.fimAntesDoInicio(p("10/05/2022"), p("05/2022")));
+
+  assert.equal(PER.tempoCalculavel(p("03/2022"), p("10/2022")), true);
+  assert.equal(PER.tempoCalculavel(p("14/03/2022"), p("18/07/2025")), true);
+  assert.equal(PER.tempoCalculavel(p("1998"), p("10/2022")), false);
+  assert.equal(PER.tempoCalculavel(p("03/2022"), p("2022")), false);
+  assert.equal(PER.tempoCalculavel(p("1998"), p("2022")), false);
+});
+
+await ok("relatório com o ano: período na precisão digitada; tempo SÓ com dia ou mês nos dois lados ('1998 a 2022' sem 'durante'); fim vazio + início ano = 'desde 1998, até o momento'", () => {
+  const um = (o: Record<string, unknown>) => montar({ nome: "Ana", experiencias: [X("x", { empresa: "Acme", cargo: "Auxiliar", ...o })] }).split("\n\n").pop();
+  const base = "Trabalhou na empresa Acme como Auxiliar";
+  assert.equal(um({ inicio: "1998-01-01", inicio_so_ano: true, fim: "2022-01-01", fim_so_ano: true }), `${base} no período de 1998 a 2022.`);
+  assert.equal(um({ inicio: "2015-01-01", inicio_so_ano: true, fim: "2018-06-01", fim_so_mes: true }), `${base} no período de 2015 a 06/2018.`, "início ano + fim mês: sem tempo");
+  assert.equal(um({ inicio: "2015-01-01", inicio_so_ano: true, fim: "2018-06-14" }), `${base} no período de 2015 a 14/06/2018.`, "início ano + fim dia: sem tempo");
+  assert.equal(um({ inicio: "2020-03-01", inicio_so_mes: true, fim: "2022-01-01", fim_so_ano: true }), `${base} no período de 03/2020 a 2022.`, "início mês + fim ano: sem tempo");
+  assert.equal(um({ inicio: "2020-03-14", fim: "2022-01-01", fim_so_ano: true }), `${base} no período de 14/03/2020 a 2022.`);
+  assert.equal(um({ inicio: "2022-03-01", inicio_so_mes: true, fim: "2022-10-01", fim_so_mes: true }), `${base} durante 7 meses, no período de 03/2022 a 10/2022.`, "mês e mês: com tempo");
+  assert.equal(um({ inicio: "2022-03-14", fim: "2025-07-18" }), `${base} durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025.`);
+  assert.equal(um({ inicio: "1998-01-01", inicio_so_ano: true }), `${base} desde 1998, até o momento.`);
+  assert.equal(um({ inicio: "1998-01-01", inicio_so_ano: true, atividades: "Responsável pela limpeza", remuneracao: "1300" }), `${base} desde 1998, até o momento. Responsável pela limpeza.\nRemuneração: R$ 1.300,00.`);
+  assert.equal(um({ fim: "2022-01-01", fim_so_ano: true }), `${base}.`, "só o fim: continua sem período");
+
+  // Ordem: mais recente primeiro pela data guardada; empate verdadeiro mantém a ordem digitada.
+  const ordem = montar({
+    nome: "Ana",
+    experiencias: [
+      X("c", { empresa: "Antiga", cargo: "C", inicio: "2000-01-01", inicio_so_ano: true, fim: "2005-01-01", fim_so_ano: true }),
+      X("z1", { empresa: "Empate1", cargo: "C", inicio: "2008-01-01", inicio_so_ano: true, fim: "2010-01-01", fim_so_ano: true }),
+      X("z2", { empresa: "Empate2", cargo: "C", inicio: "2008-01-01", inicio_so_ano: true, fim: "2010-01-01", fim_so_ano: true }),
+      X("a", { empresa: "Atual", cargo: "C", inicio: "2024-01-01", inicio_so_ano: true }),
+      X("m", { empresa: "Meio", cargo: "C", inicio: "2012-05-01", inicio_so_mes: true, fim: "2018-01-01", fim_so_ano: true }),
+    ],
+  });
+  assert.deepEqual([...ordem.matchAll(/empresa (\w+)/g)].map((m) => m[1]), ["Atual", "Meio", "Empate1", "Empate2", "Antiga"]);
+  assert.ok(!/durante/.test(ordem), "nenhuma delas tem tempo calculável");
 });
 
 await ok("relatório fluxo (Modelo 1 pela API): finalizar com a IA fora do ar sai com os textos digitados, no padrão; resumo_ia e resumo_gerado_em gravados", async () => {
@@ -1258,8 +1320,8 @@ await ok("período nas rotas: dd/mm/aaaa ou mm/aaaa (grava o dia e a marca 'só 
   const antes = JSON.stringify(linha());
   const ruim = await patchExp(id, [{ id: x.id, inicio: "31/02/2022" }]);
   assert.equal(ruim.status, 400);
-  assert.match(ruim.corpo.error, /Experiência 1: início inválido\. Use dd\/mm\/aaaa ou mm\/aaaa\./);
-  const ruim2 = await patchExp(id, [{ id: x.id, fim: "2022" }]);
+  assert.match(ruim.corpo.error, /Experiência 1: início inválido\. Use dd\/mm\/aaaa, mm\/aaaa ou só o ano com 4 números\./);
+  const ruim2 = await patchExp(id, [{ id: x.id, fim: "98" }]);
   assert.equal(ruim2.status, 400);
   assert.match(ruim2.corpo.error, /Experiência 1: fim inválido/);
   const ordem = await patchExp(id, [{ id: x.id, inicio: "10/05/2022", fim: "09/05/2022" }]);
@@ -1286,17 +1348,94 @@ await ok("período nas rotas: dd/mm/aaaa ou mm/aaaa (grava o dia e a marca 'só 
   assert.ok(!/2022|2020/.test(JSON.stringify(log.detalhes)), "auditoria sem datas");
 });
 
+await ok("período só com o ano nas rotas: grava 1º de janeiro + *_so_ano (nunca junto com *_so_mes); trocar a precisão zera a marca anterior; recusa '98', '1800', '2999'; fim antes do início respeita o ano; relatório, analista e portal mostram '1998'", async () => {
+  const db = cenarioRelatorio();
+  const id = await entrevistaPreenchida(db);
+  const x = await addExp(id);
+  const linha = () => exps(db).find((l: any) => l.id === x.id);
+  const marcas = () => [linha().inicio, linha().inicio_so_mes, linha().inicio_so_ano, linha().fim, linha().fim_so_mes, linha().fim_so_ano];
+  const nuncaJuntas = () => exps(db).every((l: any) => !(l.inicio_so_mes && l.inicio_so_ano) && !(l.fim_so_mes && l.fim_so_ano));
+
+  assert.equal((await patchExp(id, [{ id: x.id, empresa: "E", cargo: "C", inicio: "1998", fim: " 2022 " }])).status, 200);
+  assert.deepEqual(marcas(), ["1998-01-01", false, true, "2022-01-01", false, true]);
+  assert.equal((await patchExp(id, [{ id: x.id, inicio: "03/2022" }])).status, 200);
+  assert.deepEqual(marcas(), ["2022-03-01", true, false, "2022-01-01", false, true], "de ano para mês: zera a marca de ano");
+  assert.equal((await patchExp(id, [{ id: x.id, inicio: "14/03/2022", fim: "" }])).status, 200);
+  assert.deepEqual(marcas(), ["2022-03-14", false, false, null, false, false], "de mês para dia, e fim vazio limpa as duas marcas");
+  assert.equal((await patchExp(id, [{ id: x.id, inicio: "1999", fim: "2001" }])).status, 200);
+  assert.deepEqual(marcas(), ["1999-01-01", false, true, "2001-01-01", false, true]);
+  assert.ok(nuncaJuntas());
+
+  const antes = JSON.stringify(linha());
+  for (const ruim of ["98", "1800", "2999", "abril de 2022", "2 anos"]) {
+    const r = await patchExp(id, [{ id: x.id, inicio: ruim }]);
+    assert.equal(r.status, 400, ruim);
+    assert.match(r.corpo.error, /Experiência 1: início inválido\. Use dd\/mm\/aaaa, mm\/aaaa ou só o ano com 4 números\./);
+  }
+  const ruimFim = await patchExp(id, [{ id: x.id, fim: "98" }]);
+  assert.equal(ruimFim.status, 400);
+  assert.match(ruimFim.corpo.error, /Experiência 1: fim inválido\. Use dd\/mm\/aaaa, mm\/aaaa ou só o ano com 4 números\./);
+  const ordem = await patchExp(id, [{ id: x.id, inicio: "2022", fim: "2021" }]);
+  assert.equal(ordem.status, 400);
+  assert.match(ordem.corpo.error, /a data de fim é anterior à de início/);
+  assert.equal((await patchExp(id, [{ id: x.id, inicio: "2022", fim: "03/2022" }])).status, 200, "ano contra ano: mesmo ano não é erro");
+  assert.equal((await patchExp(id, [{ id: x.id, inicio: "14/03/2022", fim: "2022" }])).status, 200, "dia contra ano: mesmo ano não é erro");
+  assert.equal((await patchExp(id, [{ id: x.id, inicio: "14/03/2022", fim: "2021" }])).status, 400, "fim em ano anterior ao do início");
+  assert.equal((await patchExp(id, [{ id: x.id, inicio: "1999", fim: "2001" }])).status, 200);
+  assert.equal(JSON.stringify(linha()), antes, "recusas não gravaram nada e o estado final é o de antes");
+
+  // Salvar de novo o mesmo valor não é mudança (não audita nem gasta IA).
+  const logsAntes = auditoria(db).length;
+  await patchExp(id, [{ id: x.id, inicio: "1999", fim: "2001" }]);
+  assert.equal(auditoria(db).length, logsAntes);
+
+  assert.equal((await patchExp(id, [{ id: x.id, inicio: "1998", fim: "2022" }])).status, 200);
+  assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } })).status, 200);
+  const relatorio = conferir(db.tabelas.entrevistas_candidato[0].resumo_ia);
+  assert.ok(relatorio.includes("Trabalhou na empresa E como C no período de 1998 a 2022."), relatorio);
+  assert.ok(!/durante/.test(relatorio), "só com o ano não há tempo na empresa");
+
+  const portal = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
+  assert.deepEqual(portal.experiencias[0], { empresa: "E", cargo: "C", remuneracao: null, atividades: null, motivo_saida: null, inicio: "1998-01-01", inicio_so_mes: false, inicio_so_ano: true, fim: "2022-01-01", fim_so_mes: false, fim_so_ano: true });
+  const analista = (await chamar(ENTREVISTA.GET, { params: { id } })).corpo.data.experiencias[0];
+  assert.deepEqual([analista.inicio, analista.inicio_so_ano, analista.fim, analista.fim_so_ano], ["1998-01-01", true, "2022-01-01", true]);
+
+  // Edição depois de finalizar: a auditoria leva só o NOME do campo, nunca o ano.
+  logar(db, "sup1");
+  assert.equal((await patchExp(id, [{ id: x.id, inicio: "1999" }])).status, 200);
+  const log = auditoria(db).filter((l: any) => l.acao === "entrevista_editada_apos_finalizar").pop();
+  assert.deepEqual(log.detalhes.experiencias_alteradas, [{ posicao: 1, campos: ["inicio"] }]);
+  assert.ok(!/1998|1999|2022/.test(JSON.stringify(log.detalhes)), "auditoria sem datas");
+  assert.ok(conferir(db.tabelas.entrevistas_candidato[0].resumo_ia).includes("no período de 1999 a 2022."));
+  assert.ok(nuncaJuntas());
+});
+
+await ok("período só com o ano: o ano aparece como '1998' na tela (campo de edição, leitura do perfil e portal); placeholder novo; servidor usa a mensagem única", () => {
+  const ler = (p: string) => readFileSync(p, "utf8");
+  const campos = ler("src/components/EntrevistaCampos.tsx");
+  assert.match(campos, /formatarData\(x\.inicio, x\.inicio_so_mes, x\.inicio_so_ano\)/);
+  assert.match(campos, /formatarData\(x\.fim, x\.fim_so_mes, x\.fim_so_ano\)/);
+  const exp = ler("src/components/EntrevistaExperiencias.tsx");
+  assert.match(exp, /Início: dd\/mm\/aaaa, mm\/aaaa ou aaaa/);
+  assert.match(exp, /Fim: dd\/mm\/aaaa, mm\/aaaa ou aaaa \(vazio = até o momento\)/);
+  assert.match(exp, /x\.inicio_so_ano/);
+  assert.match(ler("src/app/portal/(app)/candidato/[id]/page.tsx"), /x\.inicio_so_ano/);
+  assert.match(ler("src/app/api/entrevistas/[id]/route.ts"), /MENSAGEM_PERIODO_INVALIDO/);
+  assert.match(ler("src/lib/entrevistaDados.ts"), /inicio_so_ano, fim, fim_so_mes, fim_so_ano/);
+  assert.ok(!/Use dd\/mm\/aaaa ou mm\/aaaa/.test(ler("src/app/api/entrevistas/[id]/route.ts")), "a mensagem antiga saiu");
+});
+
 await ok("experiências visibilidade: mapa ÚNICO (com 'periodo'), todos TRUE; campo marcado FALSE NÃO vai à IA, NÃO vai ao relatório e NÃO vai ao portal", async () => {
   assert.deepEqual(Object.keys(LIB.VISIBILIDADE_CAMPO_EXPERIENCIA).sort(), [...LIB.CAMPOS_EXPERIENCIA, "periodo"].sort());
   assert.ok(Object.values(LIB.VISIBILIDADE_CAMPO_EXPERIENCIA).every((v: unknown) => v === true), "decisão do negócio: todos visíveis");
 
   // Puras, com mapa explícito.
   const mapa = { ...LIB.VISIBILIDADE_CAMPO_EXPERIENCIA, remuneracao: false, motivo_saida: false, periodo: false };
-  const lista = [{ id: "1", entrevista_id: "e", ordem: 1, ...EXP1, inicio: "2022-03-14", inicio_so_mes: false, fim: "2025-07-18", fim_so_mes: false }];
+  const lista = [{ id: "1", entrevista_id: "e", ordem: 1, ...EXP1, inicio: "2022-03-14", inicio_so_mes: false, inicio_so_ano: false, fim: "2025-07-18", fim_so_mes: false, fim_so_ano: false }];
   assert.deepEqual(LIB.experienciasVisiveisAoCliente(lista, mapa), [
-    { empresa: EXP1.empresa, cargo: EXP1.cargo, remuneracao: null, atividades: EXP1.atividades, motivo_saida: null, inicio: null, inicio_so_mes: false, fim: null, fim_so_mes: false },
+    { empresa: EXP1.empresa, cargo: EXP1.cargo, remuneracao: null, atividades: EXP1.atividades, motivo_saida: null, inicio: null, inicio_so_mes: false, inicio_so_ano: false, fim: null, fim_so_mes: false, fim_so_ano: false },
   ]);
-  const branco = { id: "1", entrevista_id: "e", ordem: 1, empresa: null, cargo: null, remuneracao: "R$ 5", atividades: null, motivo_saida: null, inicio: "2020-01-01", inicio_so_mes: true, fim: null, fim_so_mes: false };
+  const branco = { id: "1", entrevista_id: "e", ordem: 1, empresa: null, cargo: null, remuneracao: "R$ 5", atividades: null, motivo_saida: null, inicio: "2020-01-01", inicio_so_mes: true, inicio_so_ano: false, fim: null, fim_so_mes: false, fim_so_ano: false };
   assert.deepEqual(LIB.experienciasVisiveisAoCliente([branco], { ...mapa, remuneracao: false }), [], "só sobrou campo escondido = linha some");
 
   // De ponta a ponta: troca UMA linha do mapa e o servidor (IA, relatório e portal) obedece.
@@ -1315,7 +1454,7 @@ await ok("experiências visibilidade: mapa ÚNICO (com 'periodo'), todos TRUE; c
     const portal = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
     const texto = JSON.stringify(portal);
     assert.ok(!texto.includes("R$") && !texto.includes("Fim do contrato") && !texto.includes("Mudou de cidade") && !texto.includes("Operava prensa") && !texto.includes("2022"), "portal sem os campos escondidos");
-    assert.deepEqual(portal.experiencias[0], { empresa: EXP1.empresa, cargo: EXP1.cargo, remuneracao: null, atividades: null, motivo_saida: null, inicio: null, inicio_so_mes: false, fim: null, fim_so_mes: false });
+    assert.deepEqual(portal.experiencias[0], { empresa: EXP1.empresa, cargo: EXP1.cargo, remuneracao: null, atividades: null, motivo_saida: null, inicio: null, inicio_so_mes: false, inicio_so_ano: false, fim: null, fim_so_mes: false, fim_so_ano: false });
     // O analista continua vendo tudo (é o dado dele).
     const analista = (await chamar(ENTREVISTA.GET, { params: { id } })).corpo.data.experiencias[0];
     assert.equal(analista.remuneracao, "R$ 2.100");
@@ -1336,8 +1475,8 @@ await ok("experiências portal: o cliente vê os cartões (todos os campos) só 
   const svc = createServiceClient();
   const e1 = await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV1, clienteId: "C1" });
   assert.deepEqual(e1.experiencias, [
-    { empresa: EXP1.empresa, cargo: EXP1.cargo, remuneracao: EXP1.remuneracao, atividades: EXP1.atividades, motivo_saida: EXP1.motivo_saida, inicio: "2022-03-14", inicio_so_mes: false, fim: "2025-07-18", fim_so_mes: false },
-    { empresa: EXP2.empresa, cargo: EXP2.cargo, remuneracao: EXP2.remuneracao, atividades: EXP2.atividades, motivo_saida: EXP2.motivo_saida, inicio: "2021-01-01", inicio_so_mes: true, fim: "2021-06-01", fim_so_mes: true },
+    { empresa: EXP1.empresa, cargo: EXP1.cargo, remuneracao: EXP1.remuneracao, atividades: EXP1.atividades, motivo_saida: EXP1.motivo_saida, inicio: "2022-03-14", inicio_so_mes: false, inicio_so_ano: false, fim: "2025-07-18", fim_so_mes: false, fim_so_ano: false },
+    { empresa: EXP2.empresa, cargo: EXP2.cargo, remuneracao: EXP2.remuneracao, atividades: EXP2.atividades, motivo_saida: EXP2.motivo_saida, inicio: "2021-01-01", inicio_so_mes: true, inicio_so_ano: false, fim: "2021-06-01", fim_so_mes: true, fim_so_ano: false },
   ]);
   assert.ok(!JSON.stringify(e1).includes("OUTRA VAGA"));
   assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV2, clienteId: "C1" }), null, "vaga de outro cliente");
@@ -1500,8 +1639,8 @@ await ok("fonte da tela: dica discreta do período, botão Copiar relatório, te
   const ler = (p: string) => readFileSync(p, "utf8");
   const exp = ler("src/components/EntrevistaExperiencias.tsx");
   assert.match(exp, /Opcional\. Com o período, o relatório mostra o tempo na empresa\./);
-  assert.match(exp, /Início: dd\/mm\/aaaa ou mm\/aaaa/);
-  assert.match(exp, /Fim \(vazio = até o momento\)/);
+  assert.match(exp, /Início: dd\/mm\/aaaa, mm\/aaaa ou aaaa/);
+  assert.match(exp, /\(vazio = até o momento\)/);
   const copiar = ler("src/components/CopiarRelatorio.tsx");
   assert.match(copiar, /Copiar relatório/);
   assert.match(copiar, /Copiado/);
