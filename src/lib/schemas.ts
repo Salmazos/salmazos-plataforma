@@ -16,6 +16,7 @@ import { normalizarLocalEntrevista, LOCAL_ENTREVISTA_MAX } from "@/lib/localEntr
 import { formatarDataISO, obterDataHojeBrasil } from "@/lib/dataHojeBrasil";
 import { ESCOLARIDADES_FILTRO, FAIXAS_FILTRO, FILHOS_FILTRO, SEXOS_FILTRO, type SexoFiltro } from "@/lib/gestaoPessoasLista";
 import type { EstadoFilhos, FaixaEtaria } from "@/lib/gestaoPessoas";
+import { TIPOS_RESPOSTA as TIPOS_RESPOSTA_ENTREVISTA, LIMITE_RESPOSTA_TEXTO as LIMITE_RESPOSTA_TEXTO_ENTREVISTA } from "@/lib/entrevistaEstruturada";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -2172,4 +2173,35 @@ export const funcionarioFilhoCreateSchema = z.object({
 export const funcionarioFilhoUpdateSchema = z.object({
   nome: z.string().trim().min(1, "Informe o nome do filho.").max(120, "Nome do filho muito longo.").optional(),
   data_nascimento: nascimentoDoFilho.optional(),
+});
+
+// ── Entrevista estruturada ──────────────────────────────────────────────────
+export const entrevistaPerguntaCriarSchema = z.object({
+  texto: z.string().trim().min(1, "Informe o texto da pergunta.").max(300, "Pergunta muito longa."),
+  tipo_resposta: z.enum(TIPOS_RESPOSTA_ENTREVISTA),
+  visivel_cliente: z.boolean().optional(),
+  ativo: z.boolean().optional(),
+});
+export const entrevistaPerguntaEditarSchema = z
+  .object({
+    texto: z.string().trim().min(1, "Informe o texto da pergunta.").max(300, "Pergunta muito longa.").optional(),
+    tipo_resposta: z.enum(TIPOS_RESPOSTA_ENTREVISTA).optional(),
+    visivel_cliente: z.boolean().optional(),
+    ativo: z.boolean().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, "Nada para alterar.");
+export const entrevistaReordenarSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(100) });
+// A ciência do candidato é obrigatória para iniciar; o TEXTO gravado vem do servidor, não do navegador.
+export const entrevistaIniciarSchema = z.object({ ciente_candidato: z.literal(true, { message: "Confirme que o candidato foi informado." }) });
+export const entrevistaRespostasSchema = z.object({
+  respostas: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        resposta_sim_nao: z.boolean().nullable().optional(),
+        resposta_texto: z.string().max(LIMITE_RESPOSTA_TEXTO_ENTREVISTA, "Resposta muito longa.").nullable().optional(),
+      })
+    )
+    .min(1)
+    .max(100),
 });

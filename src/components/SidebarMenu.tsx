@@ -43,6 +43,7 @@ import {
   FileText,
   PieChart,
   TreePalm,
+  ClipboardList,
 } from "lucide-react";
 import { fundoSoLeitura } from "@/lib/fundoDaJanela";
 
@@ -224,6 +225,7 @@ const menuItems: MenuItemDef[] = [
   { label: "Relatórios", href: "/painel/relatorios", icon: BarChart2, requireRelatorios: true },
   { label: "Dashboard", href: "/painel/dashboard", icon: TrendingUp, requireDashboard: true },
   { label: "Reembolsos", href: "/painel/reembolsos", icon: Receipt, requireFullAccess: true },
+  { label: "Roteiro da Entrevista", href: "/painel/entrevista-roteiro-config", icon: ClipboardList, requireFullAccess: true },
   { label: "Quilometragem", href: "/painel/quilometragem", icon: Car },
   { label: "Supervisão de Postos", href: "/painel/supervisao", icon: ShieldCheck, requireSupervisao: true },
   { label: "Documentos", href: "/painel/documentos", icon: FolderOpen, requireDocumentos: true },
