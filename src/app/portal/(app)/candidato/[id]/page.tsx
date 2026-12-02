@@ -6,6 +6,7 @@ import MatchScoreBadge from "@/components/MatchScoreBadge";
 import { BotaoCurriculo } from "@/components/BotaoCurriculo";
 import { dataEntrevistaParaCliente } from "@/lib/horaEntrevista";
 import { carregarEntrevistaParaCliente } from "@/lib/entrevistaPortal";
+import { CAMPOS_EXPERIENCIA, ROTULO_CAMPO_EXPERIENCIA } from "@/lib/entrevistaEstruturada";
 import type { MatchDetalhes } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -264,6 +265,22 @@ export default async function PortalCandidatoPage({ params }: Props) {
                 <InfoItem key={r.pergunta} label={r.pergunta} value={r.resposta} />
               ))}
             </dl>
+          )}
+          {entrevista.experiencias.length > 0 && (
+            <div className="mt-5">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Experiências profissionais</p>
+              <div className="grid grid-cols-1 gap-3">
+                {entrevista.experiencias.map((x, i) => (
+                  <div key={i} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
+                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+                      {CAMPOS_EXPERIENCIA.filter((c) => x[c] != null).map((c) => (
+                        <InfoItem key={c} label={ROTULO_CAMPO_EXPERIENCIA[c]} value={x[c] as string} />
+                      ))}
+                    </dl>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       )}

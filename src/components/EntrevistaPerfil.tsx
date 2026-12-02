@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { formatarResposta, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
-import EntrevistaCampos, { SeloVisibilidade, corpoPatch, valoresIniciais, type ValoresEntrevista } from "@/components/EntrevistaCampos";
+import { formatarResposta, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
+import EntrevistaCampos, { SeloVisibilidade, corpoPatch, valoresIniciais, valoresExperienciasIniciais, type ValoresEntrevista, type ValoresExperiencias } from "@/components/EntrevistaCampos";
+import EntrevistaExperiencias, { ExperienciasLeitura, adicionarExperiencia, removerExperiencia } from "@/components/EntrevistaExperiencias";
 
 interface EntrevistaPerfilItem {
   id: string;
@@ -15,6 +16,7 @@ interface EntrevistaPerfilItem {
   editada_por_nome: string | null;
   editada_em: string | null;
   respostas: RespostaEntrevista[];
+  experiencias: ExperienciaEntrevista[];
 }
 
 const data = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
@@ -26,6 +28,7 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
   const [erro, setErro] = useState("");
   const [editando, setEditando] = useState<string | null>(null);
   const [valores, setValores] = useState<ValoresEntrevista>({});
+  const [valoresExp, setValoresExp] = useState<ValoresExperiencias>({});
   const [ocupado, setOcupado] = useState(false);
   const [aviso, setAviso] = useState("");
 
@@ -45,11 +48,33 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
   const salvar = async (item: EntrevistaPerfilItem) => {
     setOcupado(true); setErro(""); setAviso("");
     try {
-      const res = await fetch(`/api/entrevistas/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpoPatch(valores)) });
+      const res = await fetch(`/api/entrevistas/${item.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpoPatch(valores, valoresExp)) });
       const json = await res.json();
       if (!res.ok) { setErro(json.error ?? "Não foi possível salvar."); return; }
       if (json.resumo_ok === false) setAviso("Respostas salvas, mas o resumo não pôde ser gerado agora. Use \"Gerar resumo\".");
       setEditando(null);
+      await carregar();
+    } finally { setOcupado(false); }
+  };
+
+  // Adicionar/remover vale na hora (rota própria); o que já foi digitado no modo Editar continua nos campos.
+  const adicionarExp = async (item: EntrevistaPerfilItem) => {
+    setOcupado(true); setErro("");
+    try {
+      const r = await adicionarExperiencia(item.id);
+      if ("erro" in r) { setErro(r.erro); return; }
+      setValoresExp((x) => ({ ...x, ...valoresExperienciasIniciais([r.experiencia]) }));
+      await carregar();
+    } finally { setOcupado(false); }
+  };
+
+  const removerExp = async (item: EntrevistaPerfilItem, xid: string) => {
+    setOcupado(true); setErro(""); setAviso("");
+    try {
+      const r = await removerExperiencia(item.id, xid);
+      if ("erro" in r) { setErro(r.erro); return; }
+      if (r.resumoOk === false) setAviso("Experiência removida, mas o resumo não pôde ser refeito agora. Use \"Gerar resumo\".");
+      setValoresExp(({ [xid]: _fora, ...resto }) => resto);
       await carregar();
     } finally { setOcupado(false); }
   };
@@ -82,7 +107,7 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
               {e.editada_em && <p style={{ fontSize: 11, color: "#9CA3AF", margin: "2px 0 0" }}>Editada por {e.editada_por_nome ?? "—"} em {data(e.editada_em)}</p>}
             </div>
             {e.status === "finalizada" && editando !== e.id && (
-              <button type="button" onClick={() => { setEditando(e.id); setValores(valoresIniciais(e.respostas)); setAviso(""); }} style={{ border: "1px solid #E5E7EB", background: "#fff", borderRadius: 8, padding: "5px 12px", fontSize: 12, cursor: "pointer", alignSelf: "flex-start" }}>
+              <button type="button" onClick={() => { setEditando(e.id); setValores(valoresIniciais(e.respostas)); setValoresExp(valoresExperienciasIniciais(e.experiencias ?? [])); setAviso(""); }} style={{ border: "1px solid #E5E7EB", background: "#fff", borderRadius: 8, padding: "5px 12px", fontSize: 12, cursor: "pointer", alignSelf: "flex-start" }}>
                 Editar respostas
               </button>
             )}
@@ -105,6 +130,14 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
           {editando === e.id ? (
             <>
               <EntrevistaCampos respostas={e.respostas} valores={valores} onChange={(id, v) => setValores((x) => ({ ...x, [id]: v }))} />
+              <EntrevistaExperiencias
+                experiencias={e.experiencias ?? []}
+                valores={valoresExp}
+                onChange={(id, v) => setValoresExp((x) => ({ ...x, [id]: v }))}
+                onAdicionar={() => adicionarExp(e)}
+                onRemover={(id) => removerExp(e, id)}
+                ocupado={ocupado}
+              />
               <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
                 <button type="button" onClick={() => setEditando(null)} style={{ border: "1px solid #E5E7EB", background: "#fff", borderRadius: 8, padding: "7px 16px", fontSize: 13, cursor: "pointer" }}>Cancelar</button>
                 <button type="button" disabled={ocupado} onClick={() => salvar(e)} style={{ border: "none", background: "#FFB800", borderRadius: 8, padding: "7px 18px", fontSize: 13, fontWeight: 700, cursor: "pointer", opacity: ocupado ? 0.5 : 1 }}>
@@ -122,6 +155,7 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
               ))}
             </dl>
           )}
+          {editando !== e.id && <ExperienciasLeitura experiencias={e.experiencias ?? []} />}
         </div>
       ))}
     </div>

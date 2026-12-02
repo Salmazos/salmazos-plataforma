@@ -2,14 +2,16 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fundoDeFormulario } from "@/lib/fundoDaJanela";
-import { TEXTO_CIENTE_CANDIDATO, contarSemResposta, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
-import EntrevistaCampos, { corpoPatch, valoresIniciais, type ValoresEntrevista } from "@/components/EntrevistaCampos";
+import { TEXTO_CIENTE_CANDIDATO, contarSemResposta, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
+import EntrevistaCampos, { corpoPatch, valoresIniciais, valoresExperienciasIniciais, type ValoresEntrevista, type ValoresExperiencias } from "@/components/EntrevistaCampos";
+import EntrevistaExperiencias, { adicionarExperiencia, removerExperiencia, valorVazioExperiencia } from "@/components/EntrevistaExperiencias";
 
 interface EntrevistaApi {
   id: string;
   status: "em_andamento" | "finalizada";
   resumo_ia: string | null;
   respostas: RespostaEntrevista[];
+  experiencias: ExperienciaEntrevista[];
 }
 
 interface Props {
@@ -27,11 +29,20 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
   const [entrevista, setEntrevista] = useState<EntrevistaApi | null>(null);
   const [ciente, setCiente] = useState(false);
   const [valores, setValores] = useState<ValoresEntrevista>({});
+  const [valoresExp, setValoresExp] = useState<ValoresExperiencias>({});
   const [erro, setErro] = useState("");
   const [ocupado, setOcupado] = useState(false);
   const [resumoFalhou, setResumoFalhou] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ultimos = useRef<ValoresEntrevista>({});
+  const ultimosExp = useRef<ValoresExperiencias>({});
+
+  const aplicarEntrevista = (e: EntrevistaApi) => {
+    const exps = e.experiencias ?? [];
+    setEntrevista({ ...e, experiencias: exps });
+    setValores(valoresIniciais(e.respostas)); ultimos.current = valoresIniciais(e.respostas);
+    setValoresExp(valoresExperienciasIniciais(exps)); ultimosExp.current = valoresExperienciasIniciais(exps);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -40,26 +51,61 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
       .then((r) => r.json())
       .then((j) => {
         const aberta = (j.data ?? []).find((e: EntrevistaApi) => e.status === "em_andamento") as EntrevistaApi | undefined;
-        if (aberta) { setEntrevista(aberta); setValores(valoresIniciais(aberta.respostas)); ultimos.current = valoresIniciais(aberta.respostas); }
+        if (aberta) aplicarEntrevista(aberta);
       })
       .catch(() => setErro("Não foi possível carregar a entrevista."))
       .finally(() => setCarregando(false));
   }, [isOpen, cvId]);
 
-  const salvar = useCallback(async (id: string, v: ValoresEntrevista) => {
-    const res = await fetch(`/api/entrevistas/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpoPatch(v)) });
+  const salvar = useCallback(async (id: string, v: ValoresEntrevista, ve: ValoresExperiencias) => {
+    const res = await fetch(`/api/entrevistas/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpoPatch(v, ve)) });
     if (!res.ok) { const j = await res.json().catch(() => ({})); setErro(j.error ?? "Não foi possível salvar."); return false; }
     setErro("");
     return true;
   }, []);
 
+  const agendarSalvar = () => {
+    if (!entrevista) return;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => { void salvar(entrevista.id, ultimos.current, ultimosExp.current); }, 700);
+  };
+
   const alterar = (rid: string, v: { sim: boolean | null; texto: string }) => {
     const novos = { ...ultimos.current, [rid]: v };
     ultimos.current = novos;
     setValores(novos);
+    agendarSalvar();
+  };
+
+  const alterarExp = (xid: string, v: ValoresExperiencias[string]) => {
+    const novos = { ...ultimosExp.current, [xid]: v };
+    ultimosExp.current = novos;
+    setValoresExp(novos);
+    agendarSalvar();
+  };
+
+  const adicionarExp = async () => {
     if (!entrevista) return;
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => { void salvar(entrevista.id, ultimos.current); }, 700);
+    setOcupado(true); setErro("");
+    try {
+      const r = await adicionarExperiencia(entrevista.id);
+      if ("erro" in r) { setErro(r.erro); return; }
+      const novos = { ...ultimosExp.current, [r.experiencia.id]: valorVazioExperiencia() };
+      ultimosExp.current = novos; setValoresExp(novos);
+      setEntrevista((e) => (e ? { ...e, experiencias: [...e.experiencias, r.experiencia] } : e));
+    } finally { setOcupado(false); }
+  };
+
+  const removerExp = async (xid: string) => {
+    if (!entrevista) return;
+    setOcupado(true); setErro("");
+    try {
+      const r = await removerExperiencia(entrevista.id, xid);
+      if ("erro" in r) { setErro(r.erro); return; }
+      const { [xid]: _fora, ...resto } = ultimosExp.current;
+      ultimosExp.current = resto; setValoresExp(resto);
+      setEntrevista((e) => (e ? { ...e, experiencias: e.experiencias.filter((x) => x.id !== xid) } : e));
+    } finally { setOcupado(false); }
   };
 
   const iniciar = async () => {
@@ -68,7 +114,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
       const res = await fetch(`/api/candidatos-vagas/${cvId}/entrevista`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ciente_candidato: true }) });
       const j = await res.json();
       if (!res.ok) { setErro(j.error ?? "Não foi possível iniciar."); return; }
-      setEntrevista(j.data); setValores(valoresIniciais(j.data.respostas)); ultimos.current = valoresIniciais(j.data.respostas);
+      aplicarEntrevista(j.data);
     } finally { setOcupado(false); }
   };
 
@@ -81,7 +127,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
     setOcupado(true);
     try {
       if (timer.current) clearTimeout(timer.current);
-      if (!(await salvar(entrevista.id, ultimos.current))) return;
+      if (!(await salvar(entrevista.id, ultimos.current, ultimosExp.current))) return;
       const res = await fetch(`/api/entrevistas/${entrevista.id}/finalizar`, { method: "POST" });
       const j = await res.json();
       if (!res.ok) { setErro(j.error ?? "Não foi possível finalizar."); return; }
@@ -94,7 +140,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
     if (timer.current) {
       clearTimeout(timer.current);
       timer.current = null;
-      if (entrevista && entrevista.status === "em_andamento") await salvar(entrevista.id, ultimos.current);
+      if (entrevista && entrevista.status === "em_andamento") await salvar(entrevista.id, ultimos.current, ultimosExp.current);
     }
     onClose();
   };
@@ -158,6 +204,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
         ) : (
           <>
             <EntrevistaCampos respostas={entrevista.respostas} valores={valores} onChange={alterar} />
+            <EntrevistaExperiencias experiencias={entrevista.experiencias} valores={valoresExp} onChange={alterarExp} onAdicionar={adicionarExp} onRemover={removerExp} ocupado={ocupado} />
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
               <button onClick={fechar} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Continuar depois</button>
               <button onClick={finalizar} disabled={ocupado} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#FFB800", fontSize: 13, fontWeight: 700, cursor: "pointer", opacity: ocupado ? 0.5 : 1 }}>

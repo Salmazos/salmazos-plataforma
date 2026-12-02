@@ -1,6 +1,6 @@
 "use client";
 
-import type { RespostaEntrevista } from "@/lib/entrevistaEstruturada";
+import { CAMPOS_EXPERIENCIA, type CampoExperiencia, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
 
 export type ValorResposta = { sim: boolean | null; texto: string };
 export type ValoresEntrevista = Record<string, ValorResposta>;
@@ -9,8 +9,21 @@ export function valoresIniciais(respostas: RespostaEntrevista[]): ValoresEntrevi
   return Object.fromEntries(respostas.map((r) => [r.id, { sim: r.resposta_sim_nao, texto: r.resposta_texto ?? "" }]));
 }
 
-export function corpoPatch(valores: ValoresEntrevista) {
-  return { respostas: Object.entries(valores).map(([id, v]) => ({ id, resposta_sim_nao: v.sim, resposta_texto: v.texto.trim() ? v.texto : null })) };
+export type ValoresExperiencia = Record<CampoExperiencia, string>;
+export type ValoresExperiencias = Record<string, ValoresExperiencia>;
+
+export function valoresExperienciasIniciais(experiencias: ExperienciaEntrevista[]): ValoresExperiencias {
+  return Object.fromEntries(experiencias.map((x) => [x.id, Object.fromEntries(CAMPOS_EXPERIENCIA.map((c) => [c, x[c] ?? ""])) as ValoresExperiencia]));
+}
+
+// Corpo do PATCH: respostas e, quando informadas, as experiências (editadas por id; remover é a rota DELETE).
+export function corpoPatch(valores: ValoresEntrevista, valoresExp?: ValoresExperiencias) {
+  return {
+    respostas: Object.entries(valores).map(([id, v]) => ({ id, resposta_sim_nao: v.sim, resposta_texto: v.texto.trim() ? v.texto : null })),
+    ...(valoresExp
+      ? { experiencias: Object.entries(valoresExp).map(([id, v]) => ({ id, ...Object.fromEntries(CAMPOS_EXPERIENCIA.map((c) => [c, v[c].trim() ? v[c] : null])) })) }
+      : {}),
+  };
 }
 
 export function SeloVisibilidade({ visivel }: { visivel: boolean }) {
