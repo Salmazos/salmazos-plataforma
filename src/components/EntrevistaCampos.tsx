@@ -39,6 +39,12 @@ export function SeloVisibilidade({ visivel }: { visivel: boolean }) {
   );
 }
 
+// A IA só transforma em texto corrido o que o analista digitou: nestes campos, quanto mais detalhe, melhor o relatório.
+const DICA_POR_CHAVE: Record<string, string> = {
+  trabalho_sem_registro: "Detalhe: descreva com detalhes o que a pessoa contou que faz. Tópicos servem.",
+  cursos: "Descreva com detalhes os cursos que a pessoa contou que fez. Tópicos servem.",
+};
+
 const campo: React.CSSProperties = { width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "7px 10px", fontSize: 13, boxSizing: "border-box" };
 
 // Editor controlado das respostas: Sim/Não e/ou texto conforme o tipo da pergunta (copiado na entrevista).
@@ -85,7 +91,7 @@ export default function EntrevistaCampos({
               <input
                 value={v.texto}
                 maxLength={1000}
-                placeholder={temSimNao ? "Detalhe (opcional)" : "Resposta"}
+                placeholder={DICA_POR_CHAVE[r.chave ?? ""] ?? (temSimNao ? "Detalhe (opcional)" : "Resposta")}
                 onChange={(e) => onChange(r.id, { ...v, texto: e.target.value })}
                 style={campo}
               />

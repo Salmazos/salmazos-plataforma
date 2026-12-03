@@ -78,6 +78,7 @@ export default function EntrevistaExperiencias({
                       <textarea
                         value={v[c]}
                         rows={3}
+                        placeholder="Descreva com detalhes o que a pessoa contou que fazia. Tópicos servem."
                         maxLength={LIMITE_CAMPO_EXPERIENCIA[c]}
                         onChange={(e) => onChange(x.id, { ...v, [c]: e.target.value })}
                         style={{ ...campo, resize: "vertical", fontFamily: "inherit" }}

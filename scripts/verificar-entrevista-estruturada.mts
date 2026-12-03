@@ -408,13 +408,12 @@ const MODELO1_ESPERADO = [
   "COSTUREIRA",
   "",
   "Driele Mota Barbosa, 35 anos, solteira, sem filhos, não possui vícios. Informou que não possui problemas de saúde e não faz uso de medicação controlada.",
-  "",
   "Reside em Santa Bárbara d'Oeste no bairro Planalto do Sol.",
   "",
   "Trabalho sem registro (diária ou freelancer): realiza entregas pelo Mercado Livre.",
   "",
   "Trabalhou na empresa Fazzolin como Costureira durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Responsável pela operação de máquinas de costura (reta e overloque) na confecção e acabamento de peças, seguindo os padrões de qualidade e produtividade da linha.",
-  "Remuneração: R$ 2.173,00.",
+  "Remuneração mensal: R$ 2.173,00.",
   "Motivo da saída: corte de funcionários.",
   "",
   "Trabalhou na empresa RENDHAC Têxtil como Costureira durante 6 meses, no período de 21/09/2020 a 01/04/2021. Responsável pela costura de capa de botijão, capa de cozinha, operação de máquina overloque e corte de tecidos.",
@@ -450,25 +449,25 @@ const MODELO2_ESPERADO = [
   "TECELÃO",
   "",
   "Rodrigo Ewalt Yek, 45 anos, divorciado, sem filhos, não possui vícios. Informou que não possui problemas de saúde e não faz uso de medicação controlada.",
-  "",
   "Reside em Santa Bárbara d'Oeste – Conjunto Roberto Romano.",
+  "",
   "Formação | Conhecimentos: Ensino médio completo pela E.E.P.S.G. Profª Luzia Baruque Kirche. Possui cursos de aperfeiçoamento em Tecelão Mata (Tavex Brasil), Prático de Controladoria, Prático de Gestão Empresarial e Negócios (FIESP e CIESP) e Informática Básica.",
   "",
   "Trabalho sem registro (diária ou freelancer): Atua atualmente como Freelancer, realizando Serviços Gerais em Metalúrgica, com diária de R$ 120,00.",
   "",
   "Trabalhou na empresa Covolan Indústria Têxtil Ltda como Tecelão III durante 10 meses, no período de 02/10/2024 a 12/08/2025. Suas atividades envolviam a operação e monitoramento de teares industriais na fabricação de tecidos.",
-  "Remuneração: R$ 3.500,00.",
+  "Remuneração mensal: R$ 3.500,00.",
   "Motivo da saída: precisou sair por motivos pessoais.",
   "",
   "Trabalhou na empresa Nicoletti Indústria Têxtil como Tecelão durante 8 meses, no período de 02/2023 a 10/2023. Suas atividades envolviam a preparação e operação de teares.",
-  "Remuneração: R$ 2.600,00.",
+  "Remuneração mensal: R$ 2.600,00.",
   "Motivo da saída: corte de funcionários.",
   "",
   "Trabalhou na empresa Tecelagem Jolitex Ltda como Tecelão durante 5 meses, no período de 28/03/2022 a 16/08/2022. Suas atividades envolviam a operação de teares na produção de artigos têxteis.",
   "Remuneração: R$ 13,05 por hora.",
   "Motivo da saída: distância e encerramento de contrato temporário.",
   "",
-  "Possui CNH A/B e veículo próprio.",
+  "Possui CNH categorias A/B e veículo próprio.",
 ].join("\n");
 
 await ok("relatório (Modelo 2): formação, trabalho sem registro, datas só mm/aaaa, remuneração como digitada e CNH + veículo no último parágrafo", () => {
@@ -533,13 +532,17 @@ await ok("relatório: formação, trabalho sem registro, último registro e CNH/
   assert.equal(montar({ nome: "Ana", respostas: [R("trabalho_sem_registro", "sim_nao_texto", { sim: false, texto: "x" })] }), "Ana.", "Não: omite");
   assert.equal(montar({ nome: "Ana", respostas: [R("ultimo_registro", "texto", { texto: "Empresa Z, em 2024." })] }), "Ana.\n\nÚltimo registro em carteira: Empresa Z, em 2024.");
   const hab = (cnh: any, veic: any) => montar({ nome: "Ana", respostas: [...(cnh ? [R("cnh", "sim_nao_texto", cnh)] : []), ...(veic ? [R("veiculo_proprio", "sim_nao", veic)] : [])] }).split("\n\n").pop();
-  assert.equal(hab({ sim: true, texto: "B" }, { sim: true }), "Possui CNH B e veículo próprio.");
-  assert.equal(hab({ sim: true, texto: "B" }, { sim: false }), "Possui CNH B. Não possui veículo próprio.");
-  assert.equal(hab({ sim: true, texto: "CNH B" }, { sim: true }), "Possui CNH B e veículo próprio.", "não repete 'CNH'");
-  assert.equal(hab({ sim: true, texto: "B" }, null), "Possui CNH B.");
+  assert.equal(hab({ sim: true, texto: "B" }, { sim: true }), "Possui CNH categoria B e veículo próprio.");
+  assert.equal(hab({ sim: true, texto: "B" }, { sim: false }), "Possui CNH categoria B, mas não possui veículo próprio.");
+  for (const digitado of ["B", "CNH B", "Tipo B", "cnh categoria b", "B."]) assert.equal(hab({ sim: true, texto: digitado }, { sim: true }), "Possui CNH categoria B e veículo próprio.", digitado);
+  for (const digitado of ["A/B", "A e B", "AB", "A, B", "CNH A/B", "Tipo A e B"]) assert.equal(hab({ sim: true, texto: digitado }, { sim: true }), "Possui CNH categorias A/B e veículo próprio.", digitado);
+  assert.equal(hab({ sim: true, texto: "B" }, null), "Possui CNH categoria B.");
+  assert.equal(hab({ sim: true, texto: "C e E" }, { sim: true }), "Possui CNH categorias C/E e veículo próprio.", "'E' maiúsculo é a categoria E");
+  assert.equal(hab({ sim: true, texto: "B vencida" }, { sim: true }), "Possui CNH B vencida e veículo próprio.", "texto livre: como digitado, sem repetir CNH");
+  assert.equal(hab({ sim: true, texto: "CNH vencida" }, null), "Possui CNH vencida.");
   assert.equal(hab({ sim: true }, { sim: true }), "Possui CNH e veículo próprio.");
-  assert.equal(hab({ sim: false }, { sim: true }), "Não possui CNH. Possui veículo próprio.");
-  assert.equal(hab({ sim: false }, { sim: false }), "Não possui CNH. Não possui veículo próprio.");
+  assert.equal(hab({ sim: false }, { sim: true }), "Não possui CNH, mas possui veículo próprio.");
+  assert.equal(hab({ sim: false }, { sim: false }), "Não possui CNH nem veículo próprio.");
   assert.equal(hab({ sim: false }, null), "Não possui CNH.");
   assert.equal(hab(null, { sim: true }), "Possui veículo próprio.");
   assert.equal(montar({ nome: "Ana", respostas: [] }), "Ana.");
@@ -553,13 +556,19 @@ await ok("relatório: experiência — sem datas, fim vazio ('até o momento'), 
   assert.equal(um({ inicio: "2023-03-15" }), "Trabalhou na empresa Acme como Auxiliar desde 15/03/2023, até o momento.");
   assert.equal(um({ inicio: "2023-03-01", inicio_so_mes: true, fim: "2023-09-01", fim_so_mes: true }), "Trabalhou na empresa Acme como Auxiliar durante 6 meses, no período de 03/2023 a 09/2023.");
   assert.equal(um({ fim: "2023-09-01", fim_so_mes: true }), "Trabalhou na empresa Acme como Auxiliar.", "só o fim: sem início não dá para dizer o período");
-  assert.equal(um({ remuneracao: "1300" }), "Trabalhou na empresa Acme como Auxiliar.\nRemuneração: R$ 1.300,00.");
-  assert.equal(um({ remuneracao: "1.300", motivo_saida: "Fim do contrato." }), "Trabalhou na empresa Acme como Auxiliar.\nRemuneração: R$ 1.300,00.\nMotivo da saída: Fim do contrato.");
-  assert.equal(REL.formatarRemuneracao("1300,5"), "R$ 1.300,50");
-  assert.equal(REL.formatarRemuneracao("2173"), "R$ 2.173,00");
-  assert.equal(REL.formatarRemuneracao("1234567"), "R$ 1.234.567,00");
-  assert.equal(REL.formatarRemuneracao("R$ 2.100"), "R$ 2.100", "como digitada");
-  assert.equal(REL.formatarRemuneracao("13,05 por hora"), "13,05 por hora");
+  assert.equal(um({ remuneracao: "1300" }), "Trabalhou na empresa Acme como Auxiliar.\nRemuneração mensal: R$ 1.300,00.");
+  assert.equal(um({ remuneracao: "1.300", motivo_saida: "Fim do contrato" }), "Trabalhou na empresa Acme como Auxiliar.\nRemuneração mensal: R$ 1.300,00.\nMotivo da saída: Fim do contrato.");
+  assert.equal(um({ remuneracao: "13,05 por hora" }), "Trabalhou na empresa Acme como Auxiliar.\nRemuneração: R$ 13,05 por hora.", "por hora: não é 'mensal'");
+  assert.equal(um({ remuneracao: "120 diária" }), "Trabalhou na empresa Acme como Auxiliar.\nRemuneração: R$ 120,00 diária.");
+  assert.equal(um({ remuneracao: "a combinar" }), "Trabalhou na empresa Acme como Auxiliar.\nRemuneração mensal: a combinar.", "valor não entendido fica como digitado");
+  for (const [digitado, esperado] of [
+    ["1300", "R$ 1.300,00"], ["1300 reais", "R$ 1.300,00"], ["R$1300", "R$ 1.300,00"], ["R$ 1300", "R$ 1.300,00"], ["R$ 1.300", "R$ 1.300,00"], ["1.300,50", "R$ 1.300,50"],
+    ["1300,5", "R$ 1.300,50"], ["2173", "R$ 2.173,00"], ["1234567", "R$ 1.234.567,00"], ["R$ 2.100", "R$ 2.100,00"], ["1300.50", "R$ 1.300,50"], ["1300.", "R$ 1.300,00"],
+    ["13,05 por hora", "R$ 13,05 por hora"], ["120 diária", "R$ 120,00 diária"], ["R$ 120 ao dia", "R$ 120,00 ao dia"], ["800 semanal", "R$ 800,00 semanal"],
+    ["a combinar", "a combinar"], ["2 mil", "2 mil"], ["salário mínimo", "salário mínimo"], ["1300 + comissão", "1300 + comissão"], ["1 milhão", "1 milhão"],
+  ] as const) assert.equal(REL.formatarRemuneracao(digitado), esperado, digitado);
+  assert.equal(REL.linhaRemuneracao("1.300,00"), "Remuneração mensal: R$ 1.300,00.");
+  assert.equal(REL.linhaRemuneracao("R$ 120 ao dia"), "Remuneração: R$ 120,00 ao dia.");
 
   const ordem = montar({
     nome: "Ana",
@@ -640,7 +649,7 @@ await ok("relatório com o ano: período na precisão digitada; tempo SÓ com di
   assert.equal(um({ inicio: "2022-03-01", inicio_so_mes: true, fim: "2022-10-01", fim_so_mes: true }), `${base} durante 7 meses, no período de 03/2022 a 10/2022.`, "mês e mês: com tempo");
   assert.equal(um({ inicio: "2022-03-14", fim: "2025-07-18" }), `${base} durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025.`);
   assert.equal(um({ inicio: "1998-01-01", inicio_so_ano: true }), `${base} desde 1998, até o momento.`);
-  assert.equal(um({ inicio: "1998-01-01", inicio_so_ano: true, atividades: "Responsável pela limpeza", remuneracao: "1300" }), `${base} desde 1998, até o momento. Responsável pela limpeza.\nRemuneração: R$ 1.300,00.`);
+  assert.equal(um({ inicio: "1998-01-01", inicio_so_ano: true, atividades: "Responsável pela limpeza", remuneracao: "1300" }), `${base} desde 1998, até o momento. Responsável pela limpeza.\nRemuneração mensal: R$ 1.300,00.`);
   assert.equal(um({ fim: "2022-01-01", fim_so_ano: true }), `${base}.`, "só o fim: continua sem período");
 
   // Ordem: mais recente primeiro pela data guardada; empate verdadeiro mantém a ordem digitada.
@@ -704,7 +713,7 @@ await ok("relatório fluxo: a IA fora do ar não impede nada — sai o texto fix
   const e = db.tabelas.entrevistas_candidato[0];
   assert.equal(e.status, "finalizada");
   assert.ok(e.finalizada_em);
-  assert.equal(conferir(e.resumo_ia), "OPERADOR A\n\nFulano ZZTEST da Silva, 28 anos, casado, é fumante. Informou problema de saúde ou uso de medicação controlada: hipertensão.\n\nPossui CNH B.");
+  assert.equal(conferir(e.resumo_ia), "OPERADOR A\n\nFulano ZZTEST da Silva, 28 anos, casado, é fumante. Informou problema de saúde ou uso de medicação controlada: hipertensão.\n\nPossui CNH categoria B.");
   assert.ok(!e.resumo_ia.includes("Candidato fumante"));
   assert.ok(!/bebe|socialmente/i.test(e.resumo_ia));
   assert.equal(chamadasIa.length, 1, "uma única chamada (e, fora do ar, sem segunda tentativa)");
@@ -725,7 +734,7 @@ await ok("IA: recebe os FATOS de cada parágrafo (nome incluído), um bloco por 
   assert.equal(enviado.model, "claude-haiku-4-5-20251001", "mesma IA que a plataforma já usa");
   assert.ok(enviado.max_tokens >= 2000);
   const entrada = JSON.parse(enviado.messages[0].content);
-  assert.deepEqual(entrada.blocos.map((b: { id: string }) => b.id), ["abertura", "sem_registro_e_carteira", "exp_1", "exp_2", "cnh_veiculo"]);
+  assert.deepEqual(entrada.blocos.map((b: { id: string }) => b.id), ["abertura", "sem_registro_e_carteira", "exp_1", "exp_2"], "CNH e veículo são texto fixo: não vão à IA");
   const bloco = (bid: string) => entrada.blocos.find((b: { id: string }) => b.id === bid).fatos;
   assert.deepEqual(bloco("abertura"), [
     "Nome: Fulano ZZTEST da Silva", "Idade: 28 anos", "Estado civil: casado", "Vícios: é fumante",
@@ -736,20 +745,24 @@ await ok("IA: recebe os FATOS de cada parágrafo (nome incluído), um bloco por 
   assert.deepEqual(bloco("sem_registro_e_carteira"), ["Trabalho sem registro (diária ou freelancer): sim, detalhe: Diária de pedreiro"]);
   assert.deepEqual(bloco("exp_1"), [
     "Empresa: Metalúrgica Acme", "Cargo: Operador de máquinas", "Período: de 14/03/2022 a 18/07/2025", "Tempo na empresa: 3 anos e 4 meses",
-    "Atividades: Operava prensa e conferia peças", "Remuneração: R$ 2.100", "Motivo da saída: Fim do contrato de experiência",
+    "Atividades: Operava prensa e conferia peças",
   ]);
-  assert.deepEqual(bloco("cnh_veiculo"), ["CNH: possui, B"]);
   const tudo: string = enviado.messages[0].content; // só o que vai à IA como pedido
+  for (const proibido of ["Remuneração", "2.100", "2100", "1.800", "Motivo da saída", "Fim do contrato de experiência", "Mudou de cidade", "CNH", "Veículo", "Reside", "Santa Bárbara"]) assert.ok(!tudo.includes(proibido), `a IA não recebe: ${proibido}`);
   assert.ok(!/bebe|socialmente|álcool|bebid/i.test(tudo), "pergunta interna fora do que vai à IA");
   assert.ok(!tudo.includes("Operador A"), "o título (cargo da vaga) não passa pela IA");
   assert.ok(!/bebe|álcool|bebid/i.test(enviado.system), "nem o prompt fala da pergunta interna");
   for (const regra of [
     "terceira pessoa", "sem tom de formulário, sem barras", "informou que", "relatou que", "contou que", "SOMENTE os fatos recebidos", "Não omita nenhum fato recebido",
-    "visicula", "exatamente como recebidos", "Não avalie a pessoa", 'Nunca use "o candidato" nem "a candidata"', "Trabalhou na empresa X como Y", "A remuneração era de", "Saiu da empresa por",
+    "visicula", "exatamente como recebidos", "Não avalie a pessoa", 'Nunca use "o candidato" nem "a candidata"', "Trabalhou na empresa X como Y",
+    "Rodrigo Ewalt Yek, 45 anos, divorciado, sem filhos.", "Covolan Indústria Têxtil Ltda", "Suas atividades envolviam", "Era responsável por", "Atuava na", "SOMENTE o que foi digitado", "Atualmente", "Formação | Conhecimentos:",
   ]) assert.ok(enviado.system.includes(regra), `o prompt traz: ${regra}`);
+  for (const velho of ["A remuneração era de", "Saiu da empresa por", "O motivo da saída foi"]) assert.ok(!enviado.system.includes(velho), `o prompt não pede mais: ${velho}`);
   const texto = conferir(db.tabelas.entrevistas_candidato[0].resumo_ia);
   assert.ok(texto.startsWith("OPERADOR A\n\nNARRADO Nome: Fulano ZZTEST da Silva. Idade: 28 anos."), "título fixo e depois a narração da IA");
   assert.ok(texto.includes("NARRADO Empresa: Metalúrgica Acme. Cargo: Operador de máquinas. Período: de 14/03/2022 a 18/07/2025. Tempo na empresa: 3 anos e 4 meses."));
+  assert.ok(texto.includes("Atividades: Operava prensa e conferia peças.\nRemuneração mensal: R$ 2.100,00.\nMotivo da saída: Fim do contrato de experiência."), "remuneração e motivo são linhas fixas abaixo da narração");
+  assert.ok(texto.endsWith("Possui CNH categoria B."), "CNH fixa no fim");
   assert.equal(texto.split("\n\n").length, 6, "título + 5 parágrafos, um por bloco");
 });
 
@@ -820,7 +833,7 @@ await ok("IA: resposta inválida (não é JSON, bloco faltando, JSON de lista) o
   let logs = await comLogs(async () => { assert.equal((await finalizar()).resumo_ok, true); });
   assert.ok(TODOS_FIXOS(final()));
   assert.equal(chamadasIa.length, 2, "tentou de novo uma vez só");
-  assert.ok(regras(logs).every((r) => r === "json_invalido") && logs.length === 8, "4 blocos x 2 tentativas, só o nome da regra");
+  assert.ok(regras(logs).every((r) => r === "json_invalido") && logs.length === 6, "3 blocos x 2 tentativas, só o nome da regra");
 
   chamadasIa.length = 0;
   respostaIa = (e) => JSON.stringify({ [e.blocos[0].id]: "NARRADO só um" });
@@ -848,12 +861,14 @@ await ok("IA: resposta inválida (não é JSON, bloco faltando, JSON de lista) o
 
 await ok("IA (validação direta): correção de ortografia é aceita (Hortolanida -> Hortolândia, visicula -> vesícula) e nome novo fora da tolerância não; palavra do próprio fato (inclusive 'descarte') passa", () => {
   const blocosDe = (respostas: any[], experiencias: any[] = []) => REL.montarBlocos({ nome: "Ana Souza", cargoVaga: null, respostas, experiencias }).blocos;
-  const resid = blocosDe([R("reside", "texto", { texto: "Hortolanida, bairro Jardim Primavera" })]).find((b: any) => b.id === "residencia_formacao");
+  const resid = blocosDe([R("cursos", "texto", { texto: "Curso de soldagem na escola Senai Hortolanida" })]).find((b: any) => b.id === "formacao");
   const valida = (b: any, t: string) => RIA.validarNarracoes([b], JSON.stringify({ [b.id]: t }));
-  assert.deepEqual(valida(resid, "Ana mora em Hortolândia, no bairro Jardim Primavera.").recusas, [], "correção ortográfica de cidade aceita");
-  assert.deepEqual(valida(resid, "Contou que reside em Hortolanida, no bairro Jardim Primavera.").recusas, [], "como digitado também passa");
-  assert.deepEqual(valida(resid, "Contou que reside em Campinas, no bairro Jardim Primavera.").recusas.map((r: any) => r.motivo), ["palavra_nova"], "cidade nova (longe demais) é recusada");
-  assert.deepEqual(valida(resid, "Contou que reside em Hortolândia, no bairro Jardim Primavera. Moram lá há anos Zé.").recusas.map((r: any) => r.motivo), ["palavra_nova"]);
+  assert.deepEqual(valida(resid, "Fez curso de soldagem na escola Senai Hortolândia.").recusas, [], "correção ortográfica de cidade aceita");
+  assert.deepEqual(valida(resid, "Fez curso de soldagem na escola Senai Hortolanida.").recusas, [], "como digitado também passa");
+  assert.deepEqual(valida(resid, "Fez curso de soldagem na escola Senai Campinas.").recusas.map((r: any) => r.motivo), ["palavra_nova"], "cidade nova (longe demais) é recusada");
+  assert.deepEqual(valida(resid, "Fez curso de soldagem na escola Senai Hortolândia. Estudou lá com Zé.").recusas.map((r: any) => r.motivo), ["palavra_nova"]);
+  assert.deepEqual(valida(resid, "Formação | Conhecimentos: Fez curso de soldagem na escola Senai Hortolanida.").recusas.map((r: any) => r.motivo), ["rotulo_repetido"], "o rótulo é fixo: a IA não o repete");
+  assert.deepEqual(valida(resid, "Formação  |  conhecimentos  fez curso de soldagem na escola Senai Hortolanida.").recusas.map((r: any) => r.motivo), ["rotulo_repetido"], "mesmo com espaço e caixa diferentes");
   const abertura = blocosDe([R("cirurgia_recente", "sim_nao_texto", { sim: true, texto: "retirada da visicula em 2024" })]).find((b: any) => b.id === "abertura");
   assert.deepEqual(valida(abertura, "Ana Souza informou que fez cirurgia recente, a retirada da vesícula em 2024.").recusas, [], "visicula -> vesícula aceito (e o número 2024 mantido)");
   assert.deepEqual(valida(abertura, "Ana Souza informou que fez cirurgia recente, a retirada da vesícula em 2023.").recusas.map((r: any) => r.motivo), ["numeros"]);
@@ -981,7 +996,7 @@ await ok("editar depois de finalizar: permitido, refaz o relatório e audita que
   assert.equal(r.corpo.resumo_ok, true);
   assert.equal(chamadasIa.length, 1, "o relatório é refeito (aqui com a IA fora do ar, sem segunda tentativa)");
   const e = db.tabelas.entrevistas_candidato[0];
-  assert.equal(conferir(e.resumo_ia), "OPERADOR A\n\nFulano ZZTEST da Silva, 31 anos, casado, é fumante. Informou que não possui problemas de saúde e não faz uso de medicação controlada.\n\nPossui CNH B.");
+  assert.equal(conferir(e.resumo_ia), "OPERADOR A\n\nFulano ZZTEST da Silva, 31 anos, casado, é fumante. Informou que não possui problemas de saúde e não faz uso de medicação controlada.\n\nPossui CNH categoria B.");
   assert.ok(!e.resumo_ia.includes("hipertensão"), "o relatório novo parte das respostas novas");
   assert.equal(e.editada_por, "u-sup1");
   assert.equal(e.editada_por_nome, "Nome u-sup1");
@@ -1025,7 +1040,7 @@ await ok("relatório: o texto antigo é APAGADO antes de gerar o novo (durante a
   respostaIa = (e) => { visto = db.tabelas.entrevistas_candidato[0].resumo_ia; return narracao(e); };
   await chamar(ENTREVISTA.PATCH, { metodo: "PATCH", params: { id }, corpo: corpoRespostas(db, { cnh: { sim: false } }) });
   assert.equal(visto, null);
-  assert.ok(conferir(db.tabelas.entrevistas_candidato[0].resumo_ia).includes("NARRADO CNH: não possui."));
+  assert.ok(conferir(db.tabelas.entrevistas_candidato[0].resumo_ia).includes("Não possui CNH") && !conferir(db.tabelas.entrevistas_candidato[0].resumo_ia).includes("NARRADO CNH"));
 });
 
 // ── 9. Portal: alcance = a candidatura do cliente ─────────────────────────────
@@ -1073,7 +1088,7 @@ await ok("portal: o cliente vê as respostas e o relatório das perguntas VISÍV
   const e = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
   assert.ok(e);
   assert.equal(e.fumante, true);
-  assert.equal(e.resumo, "OPERADOR A\n\nFulano ZZTEST da Silva, 28 anos, casado, é fumante. Informou problema de saúde ou uso de medicação controlada: hipertensão.\n\nPossui CNH B.");
+  assert.equal(e.resumo, "OPERADOR A\n\nFulano ZZTEST da Silva, 28 anos, casado, é fumante. Informou problema de saúde ou uso de medicação controlada: hipertensão.\n\nPossui CNH categoria B.");
   const perguntas = e.respostas.map((r: any) => r.pergunta);
   assert.ok(!perguntas.some((p: string) => /bebe/i.test(p)), "pergunta interna fora");
   assert.ok(!JSON.stringify(e).includes("socialmente"), "resposta interna fora");
@@ -1369,8 +1384,8 @@ await ok("experiências relatório: só com experiências (sem nenhuma resposta 
   await patchExp(id, [{ id: a.id, empresa: "Só Empresa", cargo: "Só Cargo" }]);
   await addExp(id); // em branco
   await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } });
-  assert.equal(chamadasIa.length, 1, "a IA narra os fatos que existem (nome e a experiência)");
-  assert.equal(conferir(db.tabelas.entrevistas_candidato[0].resumo_ia), "OPERADOR A\n\nNARRADO Nome: Fulano ZZTEST da Silva.\n\nNARRADO Empresa: Só Empresa. Cargo: Só Cargo.");
+  assert.equal(chamadasIa.length, 1, "a IA narra só a abertura; experiência sem atividades vai em texto fixo");
+  assert.equal(conferir(db.tabelas.entrevistas_candidato[0].resumo_ia), "OPERADOR A\n\nNARRADO Nome: Fulano ZZTEST da Silva.\n\nTrabalhou na empresa Só Empresa como Só Cargo.");
   const db2 = cenario();
   const id2 = (await iniciar(db2)).corpo.data.id as string;
   await chamar(FINALIZAR.POST, { metodo: "POST", params: { id: id2 } });
@@ -1412,7 +1427,7 @@ await ok("período nas rotas: dd/mm/aaaa ou mm/aaaa (grava o dia e a marca 'só 
   assert.match(bloqueada.corpo.error, /A experiência 2 tem resposta, mas falta empresa ou cargo/);
   await patchExp(id, [{ id: y.id, empresa: "Outra", cargo: "Outro" }]);
   assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } })).status, 200, "período é opcional");
-  assert.match(conferir(db.tabelas.entrevistas_candidato[0].resumo_ia), /NARRADO Empresa: Outra\. Cargo: Outro\. Período: desde 01\/2020, até o momento\./);
+  assert.match(conferir(db.tabelas.entrevistas_candidato[0].resumo_ia), /Trabalhou na empresa Outra como Outro desde 01\/2020, até o momento\./);
 
   // Edição depois de finalizar: a auditoria leva só o NOME do campo, nunca a data.
   logar(db, "sup1");
@@ -1466,7 +1481,7 @@ await ok("período só com o ano nas rotas: grava 1º de janeiro + *_so_ano (nun
   assert.equal((await patchExp(id, [{ id: x.id, inicio: "1998", fim: "2022" }])).status, 200);
   assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } })).status, 200);
   const relatorio = conferir(db.tabelas.entrevistas_candidato[0].resumo_ia);
-  assert.ok(relatorio.includes("NARRADO Empresa: E. Cargo: C. Período: de 1998 a 2022."), relatorio);
+  assert.ok(relatorio.includes("Trabalhou na empresa E como C no período de 1998 a 2022."), relatorio);
   assert.ok(!/Tempo na empresa/.test(relatorio), "só com o ano não há tempo na empresa");
 
   const portal = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
@@ -1480,7 +1495,7 @@ await ok("período só com o ano nas rotas: grava 1º de janeiro + *_so_ano (nun
   const log = auditoria(db).filter((l: any) => l.acao === "entrevista_editada_apos_finalizar").pop();
   assert.deepEqual(log.detalhes.experiencias_alteradas, [{ posicao: 1, campos: ["inicio"] }]);
   assert.ok(!/1998|1999|2022/.test(JSON.stringify(log.detalhes)), "auditoria sem datas");
-  assert.ok(conferir(db.tabelas.entrevistas_candidato[0].resumo_ia).includes("Período: de 1999 a 2022."));
+  assert.ok(conferir(db.tabelas.entrevistas_candidato[0].resumo_ia).includes("no período de 1999 a 2022."));
   assert.ok(nuncaJuntas());
 });
 
@@ -1526,7 +1541,7 @@ await ok("experiências visibilidade: mapa ÚNICO (com 'periodo'), todos TRUE; c
     assert.ok(!relatorio.includes("R$") && !relatorio.includes("Fim do contrato") && !relatorio.includes("Mudou de cidade"), "relatório sem remuneração nem motivo");
     assert.ok(!/2022|2025|2021|durante|desde/.test(relatorio), "relatório sem período");
     assert.ok(!relatorio.includes("Operava prensa") && !relatorio.includes("Carga e descarga"), "relatório sem atividades");
-    assert.ok(relatorio.includes("NARRADO Empresa: Metalúrgica Acme. Cargo: Operador de máquinas.") && relatorio.includes("Transportadora Beta"), "relatório com os campos visíveis");
+    assert.ok(relatorio.includes("Trabalhou na empresa Metalúrgica Acme como Operador de máquinas.") && relatorio.includes("Transportadora Beta"), "relatório com os campos visíveis");
     const portal = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
     const texto = JSON.stringify(portal);
     assert.ok(!texto.includes("R$") && !texto.includes("Fim do contrato") && !texto.includes("Mudou de cidade") && !texto.includes("Operava prensa") && !texto.includes("2022"), "portal sem os campos escondidos");
@@ -1756,22 +1771,80 @@ await ok("narração (Modelo 1): um texto natural, como a IA de verdade escrever
   });
   const dados = { nome: "Driele Mota Barbosa", cargoVaga: "Costureira", respostas, experiencias };
   const { blocos } = REL.montarBlocos(dados);
-  assert.deepEqual(blocos.map((b: any) => b.id), ["abertura", "residencia_formacao", "sem_registro_e_carteira", "exp_1", "exp_2", "exp_3"]);
+  assert.deepEqual(blocos.map((b: any) => b.id), ["abertura", "sem_registro_e_carteira", "exp_1", "exp_2", "exp_3"]);
   const natural: Record<string, string> = {
-    abertura: "Driele Mota Barbosa tem 35 anos, é solteira, não tem filhos e não possui vícios. Informou que não possui problemas de saúde e não faz uso de medicação controlada.",
-    residencia_formacao: "Contou que reside em Santa Bárbara d'Oeste, no bairro Planalto do Sol.",
+    abertura: "Driele Mota Barbosa, 35 anos, solteira, sem filhos. Informou que não possui problemas de saúde, não faz uso de medicação controlada e não possui vícios.",
     sem_registro_e_carteira: "Relatou que realiza entregas pelo Mercado Livre, sem registro em carteira.",
-    exp_1: "Trabalhou na empresa Fazzolin como Costureira durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Foi responsável pela operação de máquinas de costura reta e overloque na confecção e acabamento de peças, seguindo os padrões de qualidade e produtividade da linha. A remuneração era de R$ 2.173,00. O motivo da saída foi corte de funcionários.",
+    exp_1: "Trabalhou na empresa Fazzolin como Costureira durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Era responsável pela operação de máquinas de costura reta e overloque na confecção e acabamento de peças, seguindo os padrões de qualidade e produtividade da linha.",
   };
   const { aprovados, recusas } = RIA.validarNarracoes(blocos, JSON.stringify(natural));
-  assert.deepEqual(Object.keys(aprovados).sort(), ["abertura", "exp_1", "residencia_formacao", "sem_registro_e_carteira"]);
+  assert.deepEqual(Object.keys(aprovados).sort(), ["abertura", "exp_1", "sem_registro_e_carteira"]);
   assert.deepEqual(recusas.map((r: any) => `${r.id}:${r.motivo}`).sort(), ["exp_2:vazio", "exp_3:vazio"], "só os blocos que a IA não devolveu");
   const texto = conferir(REL.montarRelatorio({ ...dados, narrados: aprovados }));
   const paragrafos = texto.split("\n\n");
   assert.equal(paragrafos[0], "COSTUREIRA");
-  assert.equal(paragrafos[1], natural.abertura);
-  assert.equal(paragrafos[4], natural.exp_1);
-  assert.equal(paragrafos.slice(5).join("\n\n"), MODELO1_ESPERADO.split("\n\n").slice(5).join("\n\n"), "as outras duas experiências ficam no texto fixo");
+  assert.equal(paragrafos[1], `${natural.abertura}\nReside em Santa Bárbara d'Oeste no bairro Planalto do Sol.`, "'Reside em' é linha fixa logo abaixo da abertura narrada");
+  assert.equal(paragrafos[3], `${natural.exp_1}\nRemuneração mensal: R$ 2.173,00.\nMotivo da saída: corte de funcionários.`, "remuneração e motivo são fixos, abaixo da narração");
+  assert.equal(paragrafos.slice(4).join("\n\n"), MODELO1_ESPERADO.split("\n\n").slice(4).join("\n\n"), "as outras duas experiências ficam no texto fixo");
+});
+
+await ok("narração (Modelo do Tecelão): formação narrada leva o rótulo fixo na frente; narração que repete o rótulo ou escreve remuneração/motivo/CNH inventados cai no texto fixo", () => {
+  const respostas = [
+    R("escolaridade", "texto", { texto: "Ensino medio completo" }), R("cursos", "texto", { texto: "informatica basica" }), R("reside", "texto", { texto: "Santa Bárbara d'Oeste" }),
+    R("cnh", "sim_nao_texto", { sim: true, texto: "A/B" }), R("veiculo_proprio", "sim_nao", { sim: true }),
+  ];
+  const experiencias = [X("a", { empresa: "Covolan", cargo: "Tecelão III", atividades: "operava teares", remuneracao: "3500", motivo_saida: "motivos pessoais", inicio: "2024-10-02", fim: "2025-08-12" })];
+  const dados = { nome: "Rodrigo Yek", cargoVaga: "Tecelão", respostas, experiencias };
+  const { blocos } = REL.montarBlocos(dados);
+  assert.deepEqual(blocos.map((b: any) => b.id), ["abertura", "formacao", "exp_1", "cnh_veiculo"]);
+  const formacao = blocos.find((b: any) => b.id === "formacao");
+  assert.equal(formacao.antes, "Formação | Conhecimentos: ");
+  assert.equal(formacao.fixo, "Formação | Conhecimentos: Ensino medio completo. informatica basica.", "reserva: como digitado, com ponto final");
+  assert.deepEqual(formacao.fatos, ["Escolaridade: Ensino medio completo", "Cursos e conhecimentos: informatica basica"]);
+  assert.equal(blocos.find((b: any) => b.id === "cnh_veiculo").fatos.length, 0, "CNH não vai à IA");
+  const natural: Record<string, string> = {
+    abertura: "Rodrigo Yek.",
+    formacao: "Ensino médio completo e curso de informática básica.",
+    exp_1: "Trabalhou na empresa Covolan como Tecelão III durante 10 meses, no período de 02/10/2024 a 12/08/2025. Suas atividades envolviam a operação de teares.",
+  };
+  const { aprovados } = RIA.validarNarracoes(blocos, JSON.stringify(natural));
+  assert.deepEqual(Object.keys(aprovados).sort(), ["abertura", "exp_1", "formacao"]);
+  const texto = conferir(REL.montarRelatorio({ ...dados, narrados: aprovados }));
+  assert.equal(texto, [
+    "TECELÃO", "",
+    "Rodrigo Yek.", "Reside em Santa Bárbara d'Oeste.", "",
+    "Formação | Conhecimentos: Ensino médio completo e curso de informática básica.", "",
+    "Trabalhou na empresa Covolan como Tecelão III durante 10 meses, no período de 02/10/2024 a 12/08/2025. Suas atividades envolviam a operação de teares.",
+    "Remuneração mensal: R$ 3.500,00.", "Motivo da saída: motivos pessoais.", "",
+    "Possui CNH categorias A/B e veículo próprio.",
+  ].join("\n"));
+  const repetiu = RIA.validarNarracoes(blocos.filter((b: any) => b.fatos.length > 0), JSON.stringify({ ...natural, formacao: "Formação | Conhecimentos: Ensino médio completo." }));
+  assert.deepEqual(repetiu.recusas.map((r: any) => `${r.id}:${r.motivo}`), ["formacao:rotulo_repetido"]);
+  const comRem = RIA.validarNarracoes(blocos.filter((b: any) => b.fatos.length > 0), JSON.stringify({ ...natural, exp_1: `${natural.exp_1} Recebia R$ 3.500,00.` }));
+  assert.deepEqual(comRem.recusas.map((r: any) => r.motivo), ["numeros"], "a IA não escreve a remuneração (número a mais)");
+  const semNarracao = conferir(REL.montarRelatorio(dados));
+  assert.ok(semNarracao.includes("Formação | Conhecimentos: Ensino medio completo. informatica basica.") && semNarracao.includes("Remuneração mensal: R$ 3.500,00.\nMotivo da saída: motivos pessoais."), "IA fora do ar: mesmo layout");
+});
+
+await ok("layout do Tecelão pela rota: com a IA FORA DO AR o relatório sai completo no mesmo layout; com a IA, remuneração e motivo continuam fixos e a IA nunca os recebe", async () => {
+  const db = cenarioRelatorio();
+  const { id } = await entrevistaComExperiencias(db);
+  respostaIa = () => new Error("IA fora do ar");
+  await comLogs(async () => { assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } })).corpo.resumo_ok, true); });
+  const fora = conferir(db.tabelas.entrevistas_candidato[0].resumo_ia);
+  assert.ok(fora.startsWith("OPERADOR A\n\nFulano"), fora);
+  assert.ok(fora.includes("Remuneração mensal: R$ 2.100,00.\nMotivo da saída: Fim do contrato de experiência."), "linhas fixas da 1ª experiência");
+  assert.ok(fora.includes("Remuneração mensal: R$ 1.800,00.\nMotivo da saída: Mudou de cidade."), "linhas fixas da 2ª experiência");
+  assert.ok(fora.endsWith("Possui CNH categoria B."), "CNH fixa");
+  respostaIa = narracao;
+  chamadasIa.length = 0;
+  assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } })).status, 200);
+  const comIa = conferir(db.tabelas.entrevistas_candidato[0].resumo_ia);
+  assert.ok(comIa.includes("Remuneração mensal: R$ 2.100,00.\nMotivo da saída: Fim do contrato de experiência."), comIa);
+  for (const chamada of chamadasIa) {
+    const corpo: string = JSON.parse(chamada.corpo).messages[0].content;
+    assert.ok(!/Remuneração|R\$|Motivo da saída|Fim do contrato|Mudou de cidade/.test(corpo), "a IA nunca recebe remuneração nem motivo");
+  }
 });
 
 await ok("ciência do candidato: o texto avisa que a IA recebe as informações e o nome para redigir o relatório (sem as perguntas internas); só entrevistas novas gravam o novo texto", async () => {
@@ -1802,7 +1875,7 @@ await ok("negação: o caso real (Sim + 'pressão alta controlada', a IA escreve
   const texto = conferir(db.tabelas.entrevistas_candidato[0].resumo_ia);
   assert.ok(texto.includes("Informou problema de saúde ou uso de medicação controlada: pressão alta controlada."), "texto fixo de reserva");
   assert.ok(!/não faz uso/i.test(texto), "a negação inventada não chega ao relatório");
-  assert.ok(texto.includes("NARRADO CNH: possui, B."), "o outro bloco segue narrado");
+  assert.ok(texto.includes("Possui CNH categoria B."), "os outros blocos seguem (narrados ou fixos)");
   assert.deepEqual(logs.map((l) => l.replace(/^\[entrevistaRelatorio\] narração recusada \(tentativa (\d)\), bloco (\w+), regra: /, "$1 $2 ")), ["1 abertura negacao_nova", "2 abertura negacao_nova"]);
   assert.ok(logs.every((l) => !/pressão|Fulano|medicação/i.test(l)), "log sem conteúdo");
   const enviado = JSON.parse(chamadasIa[0].corpo);
@@ -1858,27 +1931,36 @@ await ok("negação: 'não faz uso', 'não usa', 'não toma' inventados reprovam
   assert.deepEqual(validar(comNeg, `${base}, e não parava.`), [], "a negação que estava nos fatos passa");
   const comUso = blocoDe("exp_1", [], [X("z", { empresa: "Acme", cargo: "Auxiliar", atividades: "Limpeza geral, não usa luvas" })]);
   assert.deepEqual(validar(comUso, `${base}, e não usa luvas.`), [], "o fato digitado já diz 'não usa'");
+  // CNH e veículo são texto FIXO e não vão à IA: nada para ela inventar (veículo não respondido nunca vira "não possui veículo").
   const cnh = blocoDe("cnh_veiculo", [R("cnh", "sim_nao_texto", { sim: true, texto: "B" })]);
-  assert.deepEqual(validar(cnh, "Possui CNH B e não possui veículo próprio."), ["negacao_nova"], "veículo não foi respondido: a IA não pode negar");
-  assert.deepEqual(validar(cnh, "Possui CNH B."), []);
+  assert.equal(cnh.fatos.length, 0, "a IA não recebe a CNH");
+  assert.equal(cnh.fixo, "Possui CNH categoria B.", "veículo não respondido: nada sobre veículo");
 });
 
-await ok("negação: respostas Sim (cirurgia, filhos, CNH, trabalho sem registro) geram fatos sem negação; só o Não traz negação (e é fato)", () => {
+await ok("negação: respostas Sim (cirurgia, filhos, trabalho sem registro) geram fatos sem negação; só o Não traz negação (e é fato)", () => {
   const sim = [
     ["abertura", R("cirurgia_recente", "sim_nao_texto", { sim: true, texto: "apendicite" })],
     ["abertura", R("filhos", "sim_nao_texto", { sim: true, texto: "2" })],
-    ["cnh_veiculo", R("cnh", "sim_nao_texto", { sim: true, texto: "B" })],
-    ["cnh_veiculo", R("veiculo_proprio", "sim_nao", { sim: true })],
   ] as const;
   for (const [id, r] of sim) assert.equal(negacoesDe(blocoDe(id, [r]).fatos.join(" ")), 0, `${r.chave}: Sim sem negação`);
   assert.equal(negacoesDe(blocoDe("sem_registro_e_carteira", [R("trabalho_sem_registro", "sim_nao_texto", { sim: true })]).fatos.join(" ")), 1, "só o 'sem' do rótulo");
-  for (const [id, r] of [["abertura", R("cirurgia_recente", "sim_nao_texto", { sim: false })], ["abertura", R("filhos", "sim_nao_texto", { sim: false })], ["cnh_veiculo", R("cnh", "sim_nao_texto", { sim: false })]] as const) {
+  for (const [id, r] of [["abertura", R("cirurgia_recente", "sim_nao_texto", { sim: false })], ["abertura", R("filhos", "sim_nao_texto", { sim: false })]] as const) {
     assert.ok(negacoesDe(blocoDe(id, [r]).fatos.join(" ")) >= 1, `${r.chave}: Não é negação-fato`);
   }
   // A IA não consegue criar negação em cima de um Sim: cirurgia Sim + "não fez outras" reprova.
   const cir = blocoDe("abertura", [R("cirurgia_recente", "sim_nao_texto", { sim: true, texto: "apendicite em 2024" })]);
   assert.deepEqual(validar(cir, "Ana Souza informou que fez cirurgia recente, de apendicite em 2024, e não fez outras."), ["negacao_nova"]);
   assert.deepEqual(validar(cir, "Ana Souza informou que fez cirurgia recente, de apendicite em 2024."), []);
+});
+
+await ok("voz de recrutador é só tom: o prompt abre com a nova frase e mantém as travas; adjetivo de perfil inventado reprova, e o que está nos fatos passa", () => {
+  assert.ok(RIA.SISTEMA_NARRACAO.startsWith("Você é um especialista em recrutamento e seleção e redige o relatório de uma entrevista como um recrutador que apresenta a pessoa a um cliente: com voz natural, fluida e profissional."));
+  for (const trava of ["SOMENTE os fatos recebidos", "Não avalie a pessoa", "facilidade de aprendizado", "comprometimento", "dedicado", "perfil", "adequado", "só o TOM", "o conteúdo é limitado ao que foi respondido", "NÃO faz, NÃO tem", 'Nunca use "o candidato"']) assert.ok(RIA.SISTEMA_NARRACAO.includes(trava), trava);
+  const exp = blocoDe("exp_1", [], [X("x", { empresa: "Acme", cargo: "Auxiliar", atividades: "Limpeza geral" })]);
+  const base = "Trabalhou na empresa Acme como Auxiliar. Suas atividades envolviam a limpeza geral";
+  for (const inventada of ["com facilidade de aprendizado", "e demonstrava comprometimento", "sendo uma pessoa dedicada", "e tem perfil adequado"]) assert.deepEqual(validar(exp, `${base} ${inventada}.`), ["avaliacao_perfil"], inventada);
+  const comPerfil = blocoDe("exp_1", [], [X("y", { empresa: "Acme", cargo: "Auxiliar", atividades: "Atendimento e perfil de clientes" })]);
+  assert.deepEqual(validar(comPerfil, "Trabalhou na empresa Acme como Auxiliar. Suas atividades envolviam o atendimento e o perfil de clientes."), [], "palavra que está nos fatos digitados passa");
 });
 
 await ok("negação: o prompt e o aviso de reforço trazem a regra nova, palavra por palavra", () => {
