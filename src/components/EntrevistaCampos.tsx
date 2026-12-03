@@ -1,7 +1,7 @@
 "use client";
 
 import { formatarData } from "@/lib/entrevistaPeriodo";
-import { CAMPOS_EXPERIENCIA, type CampoExperiencia, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
+import { CAMPOS_EXPERIENCIA, LIMITE_RESPOSTA_TEXTO, ehComentarioRecrutador, type CampoExperiencia, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
 
 export type ValorResposta = { sim: boolean | null; texto: string };
 export type ValoresEntrevista = Record<string, ValorResposta>;
@@ -47,6 +47,46 @@ const DICA_POR_CHAVE: Record<string, string> = {
 
 const campo: React.CSSProperties = { width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "7px 10px", fontSize: 13, boxSizing: "border-box" };
 
+export const DICA_COMENTARIO_RECRUTADOR = "Se quiser, registre aqui sua avaliação ou uma observação sobre o candidato.";
+
+// "Comentários do recrutador": caixa grande no FIM da tela (depois das experiências). Opcional e salva como as outras respostas.
+// Entrevista iniciada antes de a pergunta existir não a tem: nada aparece.
+export function ComentarioRecrutador({
+  respostas,
+  valores,
+  onChange,
+}: {
+  respostas: RespostaEntrevista[];
+  valores: ValoresEntrevista;
+  onChange: (id: string, v: ValorResposta) => void;
+}) {
+  const r = respostas.find(ehComentarioRecrutador);
+  if (!r) return null;
+  const v = valores[r.id] ?? { sim: null, texto: "" };
+  return (
+    <div style={{ marginTop: 18 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 5, flexWrap: "wrap" }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: "#111827" }}>{r.pergunta_texto}</span>
+        <SeloVisibilidade visivel={r.visivel_cliente} />
+      </div>
+      <textarea
+        aria-label={r.pergunta_texto}
+        value={v.texto}
+        maxLength={LIMITE_RESPOSTA_TEXTO}
+        rows={6}
+        placeholder={DICA_COMENTARIO_RECRUTADOR}
+        onChange={(e) => onChange(r.id, { ...v, texto: e.target.value })}
+        style={{ ...campo, display: "block", resize: "vertical", fontFamily: "inherit", lineHeight: 1.5 }}
+      />
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, flexWrap: "wrap", marginTop: 4, fontSize: 11, color: "#9CA3AF" }}>
+        {/* Só quando é verdade: se a diretoria marcar a pergunta como interna, o comentário não vai ao relatório. */}
+        <span>{r.visivel_cliente ? "Este comentário aparece no relatório enviado ao cliente." : ""}</span>
+        <span style={{ marginLeft: "auto" }}>{v.texto.length} / {LIMITE_RESPOSTA_TEXTO}</span>
+      </div>
+    </div>
+  );
+}
+
 // Editor controlado das respostas: Sim/Não e/ou texto conforme o tipo da pergunta (copiado na entrevista).
 export default function EntrevistaCampos({
   respostas,
@@ -59,7 +99,7 @@ export default function EntrevistaCampos({
 }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      {respostas.map((r) => {
+      {respostas.filter((r) => !ehComentarioRecrutador(r)).map((r) => {
         const v = valores[r.id] ?? { sim: null, texto: "" };
         const temSimNao = r.tipo_resposta !== "texto";
         const temTexto = r.tipo_resposta !== "sim_nao";

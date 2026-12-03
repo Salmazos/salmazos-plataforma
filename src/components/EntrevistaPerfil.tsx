@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { formatarResposta, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
-import EntrevistaCampos, { SeloVisibilidade, corpoPatch, valoresIniciais, valoresExperienciasIniciais, type ValoresEntrevista, type ValoresExperiencias } from "@/components/EntrevistaCampos";
-import CopiarRelatorio from "@/components/CopiarRelatorio";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ehComentarioRecrutador, formatarResposta, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
+import EntrevistaCampos, { ComentarioRecrutador, SeloVisibilidade, corpoPatch, valoresIniciais, valoresExperienciasIniciais, type ValoresEntrevista, type ValoresExperiencias } from "@/components/EntrevistaCampos";
+import EditorRelatorio from "@/components/EditorRelatorio";
 import EntrevistaExperiencias, { ExperienciasLeitura, adicionarExperiencia, removerExperiencia } from "@/components/EntrevistaExperiencias";
 
 interface EntrevistaPerfilItem {
@@ -14,6 +14,9 @@ interface EntrevistaPerfilItem {
   ciente_em: string | null;
   finalizada_em: string | null;
   resumo_ia: string | null;
+  resumo_gerado_em: string | null;
+  resumo_editado_em: string | null;
+  resumo_editado_por_nome: string | null;
   editada_por_nome: string | null;
   editada_em: string | null;
   respostas: RespostaEntrevista[];
@@ -23,8 +26,13 @@ interface EntrevistaPerfilItem {
 const data = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
 
 // Aba "Entrevista" do perfil: o analista vê TODAS as respostas (as internas marcadas com 🔒) e pode corrigir depois de finalizada;
-// salvar refaz o resumo e registra quem mudou e quando.
-export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string }) {
+// salvar refaz o relatório (menos o editado à mão) e registra quem mudou e quando.
+export default function EntrevistaPerfil({ candidatoId, onAlteracaoPendente }: { candidatoId: string; onAlteracaoPendente?: (pendente: boolean) => void }) {
+  const pendentes = useRef(new Set<string>());
+  const marcarPendente = (id: string, pendente: boolean) => {
+    if (pendente) pendentes.current.add(id); else pendentes.current.delete(id);
+    onAlteracaoPendente?.(pendentes.current.size > 0);
+  };
   const [itens, setItens] = useState<EntrevistaPerfilItem[] | null>(null);
   const [erro, setErro] = useState("");
   const [editando, setEditando] = useState<string | null>(null);
@@ -116,15 +124,17 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
 
           {e.status === "finalizada" && (
             e.resumo_ia ? (
-              <div style={{ background: "#F5F3FF", borderRadius: 10, padding: "10px 14px", fontSize: 13, color: "#374151", lineHeight: 1.55, marginBottom: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, margin: "0 0 6px", flexWrap: "wrap" }}>
-                  <p style={{ fontSize: 10, fontWeight: 700, color: "#6B46C1", margin: 0 }}>RELATÓRIO DA ENTREVISTA (só com os dados visíveis ao cliente)</p>
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-                    <CopiarRelatorio texto={e.resumo_ia} />
-                    <button type="button" disabled={ocupado} onClick={() => gerarResumo(e)} style={{ border: "none", background: "none", color: "#1D6FA4", cursor: "pointer", textDecoration: "underline", fontSize: 12 }}>Gerar relatório de novo</button>
-                  </span>
-                </div>
-                <div style={{ whiteSpace: "pre-line" }}>{e.resumo_ia}</div>
+              <div style={{ marginBottom: 12 }}>
+                <EditorRelatorio<EntrevistaPerfilItem>
+                  entrevista={e}
+                  titulo="RELATÓRIO DA ENTREVISTA (só com os dados visíveis ao cliente)"
+                  ocupado={ocupado}
+                  onAtualizada={(nova, ok) => {
+                    setAviso(ok ? "" : "Não foi possível gerar o relatório agora.");
+                    setItens((lista) => lista?.map((i) => (i.id === nova.id ? { ...i, ...nova } : i)) ?? null);
+                  }}
+                  onAlteracaoPendente={(pendente) => marcarPendente(e.id, pendente)}
+                />
               </div>
             ) : (
               <p style={{ fontSize: 12, color: "#6B7280", marginBottom: 12 }}>
@@ -145,16 +155,17 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
                 onRemover={(id) => removerExp(e, id)}
                 ocupado={ocupado}
               />
+              <ComentarioRecrutador respostas={e.respostas} valores={valores} onChange={(id, v) => setValores((x) => ({ ...x, [id]: v }))} />
               <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 14 }}>
                 <button type="button" onClick={() => setEditando(null)} style={{ border: "1px solid #E5E7EB", background: "#fff", borderRadius: 8, padding: "7px 16px", fontSize: 13, cursor: "pointer" }}>Cancelar</button>
                 <button type="button" disabled={ocupado} onClick={() => salvar(e)} style={{ border: "none", background: "#FFB800", borderRadius: 8, padding: "7px 18px", fontSize: 13, fontWeight: 700, cursor: "pointer", opacity: ocupado ? 0.5 : 1 }}>
-                  {ocupado ? "Salvando…" : "Salvar e refazer relatório"}
+                  {ocupado ? "Salvando…" : e.resumo_editado_em ? "Salvar respostas" : "Salvar e refazer relatório"}
                 </button>
               </div>
             </>
           ) : (
             <dl style={{ margin: 0, display: "grid", gap: 8 }}>
-              {e.respostas.map((r) => (
+              {e.respostas.filter((r) => !ehComentarioRecrutador(r)).map((r) => (
                 <div key={r.id} style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "baseline" }}>
                   <dt style={{ fontSize: 12, color: "#6B7280", minWidth: 260, flex: "0 1 320px" }}>{r.pergunta_texto} <SeloVisibilidade visivel={r.visivel_cliente} /></dt>
                   <dd style={{ margin: 0, fontSize: 13, fontWeight: 600, color: "#111827" }}>{formatarResposta(r) || <span style={{ color: "#9CA3AF", fontWeight: 400 }}>sem resposta</span>}</dd>
@@ -163,6 +174,12 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
             </dl>
           )}
           {editando !== e.id && <ExperienciasLeitura experiencias={e.experiencias ?? []} />}
+          {editando !== e.id && e.respostas.filter(ehComentarioRecrutador).map((r) => (
+            <div key={r.id} style={{ marginTop: 14 }}>
+              <p style={{ fontSize: 12, color: "#6B7280", margin: "0 0 4px" }}>{r.pergunta_texto} <SeloVisibilidade visivel={r.visivel_cliente} /></p>
+              <p style={{ margin: 0, fontSize: 13, color: "#111827", whiteSpace: "pre-line" }}>{formatarResposta(r) || <span style={{ color: "#9CA3AF" }}>sem resposta</span>}</p>
+            </div>
+          ))}
         </div>
       ))}
     </div>

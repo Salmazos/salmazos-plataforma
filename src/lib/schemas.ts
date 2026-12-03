@@ -22,6 +22,7 @@ import {
   LIMITE_CAMPO_EXPERIENCIA,
   MAX_EXPERIENCIAS,
 } from "@/lib/entrevistaEstruturada";
+import { LIMITE_TEXTO_RELATORIO, normalizarTextoRelatorio } from "@/lib/entrevistaRelatorioEdicao";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -2200,6 +2201,20 @@ export const entrevistaReordenarSchema = z.object({ ids: z.array(z.string().uuid
 export const entrevistaIniciarSchema = z.object({});
 const campoExperiencia = (campo: keyof typeof LIMITE_CAMPO_EXPERIENCIA) =>
   z.string().max(LIMITE_CAMPO_EXPERIENCIA[campo], "Texto muito longo.").nullable().optional();
+// Relatório editado à mão: o tamanho é conferido DEPOIS de normalizar as quebras de linha.
+export const entrevistaRelatorioSchema = z.object({
+  texto: z
+    .string({ error: "Informe o texto do relatório." })
+    .transform(normalizarTextoRelatorio)
+    .pipe(
+      z
+        .string()
+        .min(1, "O relatório não pode ficar vazio.")
+        .max(LIMITE_TEXTO_RELATORIO, `O relatório deve ter no máximo ${LIMITE_TEXTO_RELATORIO} caracteres.`)
+    ),
+});
+// "Gerar de novo" de um relatório editado à mão só vale com este pedido explícito.
+export const entrevistaFinalizarSchema = z.object({ substituir_edicao: z.boolean().optional() });
 // Salva respostas e/ou experiências (edição por id; remover é a rota DELETE explícita, nunca por omissão aqui).
 export const entrevistaRespostasSchema = z
   .object({

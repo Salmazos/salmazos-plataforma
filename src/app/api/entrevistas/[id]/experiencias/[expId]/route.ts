@@ -32,14 +32,16 @@ export async function DELETE(_request: NextRequest, { params }: Params) {
         .from("entrevistas_candidato")
         .update({ editada_por: user.id, editada_por_nome: nome, editada_em: new Date().toISOString() })
         .eq("id", id);
-      resumoOk = (await regenerarResumoEntrevista(id, svc)).ok;
+      // Relatório editado à mão não é refeito sozinho (a tela avisa que as respostas mudaram).
+      const editadoAMao = entrevista.resumo_editado_em != null;
+      if (!editadoAMao) resumoOk = (await regenerarResumoEntrevista(id, svc)).ok;
       registrarAuditoria({
         usuario_id: user.id,
         usuario_nome: nome,
         acao: "entrevista_editada_apos_finalizar",
         entidade: "entrevista_estruturada",
         entidade_id: id,
-        detalhes: { candidato_id: entrevista.candidato_id, perguntas_alteradas: [], experiencias_alteradas: [], experiencias_removidas: [indice + 1], resumo_regerado: resumoOk },
+        detalhes: { candidato_id: entrevista.candidato_id, perguntas_alteradas: [], experiencias_alteradas: [], experiencias_removidas: [indice + 1], resumo_regerado: resumoOk, ...(editadoAMao ? { relatorio_editado_mantido: true } : {}) },
         unidade_id: unidadeId,
       });
     }

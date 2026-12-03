@@ -4,6 +4,7 @@ import { checarPapelFullAccess } from "@/lib/fullAccessAuth";
 import { resolverUnidadeUsuario } from "@/lib/unidadeAuth";
 import { registrarAuditoria, resolverNomeUsuario } from "@/lib/audit";
 import { parseBody, entrevistaPerguntaCriarSchema } from "@/lib/schemas";
+import { ehComentarioRecrutador } from "@/lib/entrevistaEstruturada";
 
 const COLUNAS = "id, chave, texto, tipo_resposta, ordem, ativo, visivel_cliente";
 
@@ -46,8 +47,10 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
     const svc = createServiceClient();
-    const { data: ultima } = await svc.from("entrevista_perguntas").select("ordem").order("ordem", { ascending: false }).limit(1);
-    const proxima = ((ultima?.[0]?.ordem as number | undefined) ?? 0) + 10;
+    // Pergunta nova entra no fim, mas ANTES do "Comentários do recrutador" (que fica na ordem 999).
+    const { data: existentes } = await svc.from("entrevista_perguntas").select("chave, ordem");
+    const ordens = ((existentes ?? []) as { chave: string | null; ordem: number }[]).filter((p) => !ehComentarioRecrutador(p)).map((p) => p.ordem);
+    const proxima = Math.max(0, ...ordens) + 10;
 
     const { data, error } = await svc
       .from("entrevista_perguntas")

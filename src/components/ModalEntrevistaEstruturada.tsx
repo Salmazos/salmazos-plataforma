@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fundoDeFormulario } from "@/lib/fundoDaJanela";
 import { contarSemResposta, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
-import EntrevistaCampos, { corpoPatch, valoresIniciais, valoresExperienciasIniciais, type ValoresEntrevista, type ValoresExperiencias } from "@/components/EntrevistaCampos";
-import CopiarRelatorio from "@/components/CopiarRelatorio";
+import EntrevistaCampos, { ComentarioRecrutador, corpoPatch, valoresIniciais, valoresExperienciasIniciais, type ValoresEntrevista, type ValoresExperiencias } from "@/components/EntrevistaCampos";
+import EditorRelatorio, { CONFIRMA_DESCARTAR } from "@/components/EditorRelatorio";
 import { interpretarCargaEntrevista, type EntrevistaStatusCard } from "@/lib/entrevistaEstado";
 import EntrevistaExperiencias, { adicionarExperiencia, removerExperiencia, valorVazioExperiencia } from "@/components/EntrevistaExperiencias";
 
@@ -12,6 +12,10 @@ interface EntrevistaApi {
   id: string;
   status: "em_andamento" | "finalizada";
   resumo_ia: string | null;
+  resumo_gerado_em: string | null;
+  resumo_editado_em: string | null;
+  resumo_editado_por_nome: string | null;
+  editada_em: string | null;
   respostas: RespostaEntrevista[];
   experiencias: ExperienciaEntrevista[];
 }
@@ -50,6 +54,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ultimos = useRef<ValoresEntrevista>({});
   const ultimosExp = useRef<ValoresExperiencias>({});
+  const relatorioPendente = useRef(false);
 
   const aplicarEntrevista = (e: EntrevistaApi) => {
     const exps = e.experiencias ?? [];
@@ -60,6 +65,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
 
   useEffect(() => {
     if (!isOpen) return;
+    relatorioPendente.current = false;
     setCarregando(true); setEntrevista(null); setErro(""); setFalhouCarga(false); setResumoFalhou(false);
     fetch(`/api/candidatos-vagas/${cvId}/entrevista`)
       .then(async (r) => {
@@ -129,10 +135,12 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
 
   // Nova entrevista (a finalizada fica no histórico): pede confirmação porque agora cria direto, sem tela intermediária.
   const fazerNova = async () => {
+    if (relatorioPendente.current && !window.confirm(CONFIRMA_DESCARTAR)) return;
     if (!entrevista || !window.confirm("Começar uma nova entrevista para esta candidatura? A anterior continua no histórico.")) return;
     setOcupado(true); setErro("");
     try {
       aplicarEntrevista(await criarEntrevista(cvId));
+      relatorioPendente.current = false;
       setResumoFalhou(false);
       onEstadoMudou?.("em_andamento");
     } catch (e) {
@@ -160,6 +168,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
 
   // Fechar no meio da entrevista não perde o que foi digitado nos últimos instantes (o autosave é com atraso).
   const fechar = async () => {
+    if (relatorioPendente.current && !window.confirm(CONFIRMA_DESCARTAR)) return;
     if (timer.current) {
       clearTimeout(timer.current);
       timer.current = null;
@@ -204,13 +213,14 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
           <>
             <p style={{ ...rotulo, marginBottom: 6 }}>Entrevista finalizada</p>
             {entrevista.resumo_ia ? (
-              <div style={{ background: "#F5F3FF", borderRadius: 10, padding: "12px 14px", fontSize: 13, color: "#374151", lineHeight: 1.55 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, margin: "0 0 6px", flexWrap: "wrap" }}>
-                  <p style={{ fontSize: 10, fontWeight: 700, color: "#6B46C1", margin: 0 }}>RELATÓRIO DA ENTREVISTA</p>
-                  <CopiarRelatorio texto={entrevista.resumo_ia} />
-                </div>
-                <div style={{ whiteSpace: "pre-line" }}>{entrevista.resumo_ia}</div>
-              </div>
+              <EditorRelatorio<EntrevistaApi>
+                key={entrevista.id}
+                entrevista={entrevista}
+                titulo="RELATÓRIO DA ENTREVISTA"
+                ocupado={ocupado}
+                onAtualizada={(e, ok) => { setEntrevista(e); setResumoFalhou(!ok); }}
+                onAlteracaoPendente={(p) => { relatorioPendente.current = p; }}
+              />
             ) : (
               <p style={{ fontSize: 13, color: "#6B7280" }}>
                 {resumoFalhou ? "Não foi possível gerar o relatório agora." : "Sem respostas visíveis ao cliente para o relatório."}
@@ -218,7 +228,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
             )}
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
               {resumoFalhou && <button onClick={gerarResumo} disabled={ocupado} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Gerar relatório de novo</button>}
-              <button onClick={onClose} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#FFB800", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>Fechar</button>
+              <button onClick={fechar} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#FFB800", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>Fechar</button>
             </div>
             <div style={{ marginTop: 14, borderTop: "1px solid #F3F4F6", paddingTop: 10, textAlign: "left" }}>
               <button onClick={fazerNova} disabled={ocupado} style={{ border: "none", background: "none", color: "#6B7280", cursor: "pointer", textDecoration: "underline", fontSize: 12 }}>Fazer nova entrevista</button>
@@ -228,6 +238,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
           <>
             <EntrevistaCampos respostas={entrevista.respostas} valores={valores} onChange={alterar} />
             <EntrevistaExperiencias experiencias={entrevista.experiencias} valores={valoresExp} onChange={alterarExp} onAdicionar={adicionarExp} onRemover={removerExp} ocupado={ocupado} />
+            <ComentarioRecrutador respostas={entrevista.respostas} valores={valores} onChange={alterar} />
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 20 }}>
               <button onClick={fechar} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Continuar depois</button>
               <button onClick={finalizar} disabled={ocupado} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#FFB800", fontSize: 13, fontWeight: 700, cursor: "pointer", opacity: ocupado ? 0.5 : 1 }}>

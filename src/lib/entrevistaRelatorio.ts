@@ -4,6 +4,7 @@
 // Recebe SÓ dados que o servidor já filtrou pela visibilidade (e filtra de novo aqui, por garantia): a pergunta interna ('bebe') nunca é lida,
 // nem como "vícios". O texto é neutro quanto a gênero: nunca "o candidato", "a candidata", "desligado" ou "desligada".
 import {
+  ehComentarioRecrutador,
   filtrarVisiveisAoCliente,
   normalizarParaRegras,
   ordenarRespostas,
@@ -462,11 +463,20 @@ export function montarBlocos(dados: Pick<DadosRelatorio, "nome" | "cargoVaga" | 
   return { titulo, blocos };
 }
 
+export const ROTULO_COMENTARIO_RECRUTADOR = "Comentário do recrutador:";
+
+// Anexado em código DEPOIS de tudo, fora dos blocos: nunca vira fato, nunca vai à IA nem passa pelas validações. O texto sai como foi digitado
+// (só trim e quebra de linha uniforme). Vale a mesma visibilidade das outras perguntas.
+function blocoComentarioRecrutador(respostas: RespostaEntrevista[]): string {
+  const texto = (filtrarVisiveisAoCliente(respostas).find(ehComentarioRecrutador)?.resposta_texto ?? "").replace(/\r\n?/g, "\n").trim();
+  return texto ? `${ROTULO_COMENTARIO_RECRUTADOR}\n${texto}` : "";
+}
+
 export function montarRelatorio(dados: DadosRelatorio): string {
   const { titulo, blocos } = montarBlocos(dados);
   const narrados = dados.narrados ?? {};
   const paragrafos = blocos.map((b) => (narrados[b.id] ? `${b.antes ?? ""}${limpar(narrados[b.id])}${(b.depois ?? []).map((l) => `\n${l}`).join("")}` : b.fixo));
-  return [titulo, ...paragrafos].filter((b) => b.trim() !== "").join("\n\n");
+  return [titulo, ...paragrafos, blocoComentarioRecrutador(dados.respostas)].filter((b) => b.trim() !== "").join("\n\n");
 }
 
 // Há algo para mostrar? (Evita um relatório só com título e nome quando nada visível foi respondido.)

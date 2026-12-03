@@ -249,7 +249,7 @@ export default async function PortalCandidatoPage({ params }: Props) {
                 </span>
               )}
               <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: "#f3f0ff", color: "#6b46c1" }}>
-                Gerado com apoio de IA
+                {entrevista.revisado ? "Gerado com apoio de IA e revisado pela Salmazos" : "Gerado com apoio de IA"}
               </span>
             </div>
           </div>

@@ -5,7 +5,7 @@ import { ordenarExperiencias, ordenarRespostas, type ExperienciaEntrevista, type
 type ServiceClient = ReturnType<typeof createServiceClient>;
 
 export const COLUNAS_ENTREVISTA =
-  "id, candidato_id, candidato_vaga_id, status, ciente_candidato, ciente_texto, ciente_em, iniciada_por_nome, finalizada_em, resumo_ia, resumo_gerado_em, editada_por_nome, editada_em, created_at";
+  "id, candidato_id, candidato_vaga_id, status, ciente_candidato, ciente_texto, ciente_em, iniciada_por_nome, finalizada_em, resumo_ia, resumo_gerado_em, resumo_editado_em, resumo_editado_por_nome, editada_por_nome, editada_em, created_at";
 export const COLUNAS_RESPOSTA =
   "id, entrevista_id, pergunta_id, ordem, chave, pergunta_texto, tipo_resposta, visivel_cliente, resposta_sim_nao, resposta_texto";
 
@@ -55,6 +55,8 @@ export interface EntrevistaLinha {
   finalizada_em: string | null;
   resumo_ia: string | null;
   resumo_gerado_em: string | null;
+  resumo_editado_em: string | null;
+  resumo_editado_por_nome: string | null;
   editada_por_nome: string | null;
   editada_em: string | null;
   created_at: string;

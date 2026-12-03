@@ -32,7 +32,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
 
 // Salva respostas e experiências. Em andamento: autosave silencioso. Finalizada: a edição é permitida, fica na auditoria (quem, quando e QUAIS
 // perguntas e a POSIÇÃO e os NOMES DOS CAMPOS das experiências, sem copiar o conteúdo — pode ser dado de saúde ou nome de empresa) e o resumo é
-// refeito. Um resumo antigo nunca sobrevive a uma resposta alterada. Experiência só é removida pela rota DELETE, nunca por omissão aqui.
+// refeito. Um resumo GERADO antigo nunca sobrevive a uma resposta alterada; o editado à mão é mantido (a tela avisa que as respostas mudaram). Experiência só é removida pela rota DELETE, nunca por omissão aqui.
 export async function PATCH(request: NextRequest, { params }: Params) {
   try {
     const { id } = await params;
@@ -121,14 +121,15 @@ export async function PATCH(request: NextRequest, { params }: Params) {
         .from("entrevistas_candidato")
         .update({ editada_por: user.id, editada_por_nome: nome, editada_em: new Date().toISOString() })
         .eq("id", id);
-      resumoOk = (await regenerarResumoEntrevista(id, svc)).ok;
+      const editadoAMao = entrevista.resumo_editado_em != null;
+      if (!editadoAMao) resumoOk = (await regenerarResumoEntrevista(id, svc)).ok;
       registrarAuditoria({
         usuario_id: user.id,
         usuario_nome: nome,
         acao: "entrevista_editada_apos_finalizar",
         entidade: "entrevista_estruturada",
         entidade_id: id,
-        detalhes: { candidato_id: entrevista.candidato_id, perguntas_alteradas: alteradas, experiencias_alteradas: mudancasExp.map((m) => ({ posicao: m.posicao, campos: m.campos })), resumo_regerado: resumoOk },
+        detalhes: { candidato_id: entrevista.candidato_id, perguntas_alteradas: alteradas, experiencias_alteradas: mudancasExp.map((m) => ({ posicao: m.posicao, campos: m.campos })), resumo_regerado: resumoOk, ...(editadoAMao ? { relatorio_editado_mantido: true } : {}) },
         unidade_id: unidadeId,
       });
     }

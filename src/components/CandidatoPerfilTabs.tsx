@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Candidato } from "@/types";
 import PerfilEdicao from "@/components/PerfilEdicao";
 import EncaminhamentosSection from "@/components/EncaminhamentosSection";
@@ -8,6 +8,7 @@ import RetencaoSection from "@/components/RetencaoSection";
 import HistoricoCandidato from "@/components/HistoricoCandidato";
 import AvaliacoesPsicologicas from "@/components/AvaliacoesPsicologicas";
 import EntrevistaPerfil from "@/components/EntrevistaPerfil";
+import { CONFIRMA_DESCARTAR } from "@/components/EditorRelatorio";
 import { formatarData } from "@/lib/utils";
 
 type Tab = "perfil" | "entrevista" | "avaliacoes";
@@ -80,6 +81,14 @@ interface Props {
 
 export default function CandidatoPerfilTabs({ candidato, garantiaInfo, admissaoInfo, melhorRetencao, role, etapaKanbanReal }: Props) {
   const [tab, setTab] = useState<Tab>("perfil");
+  const relatorioPendente = useRef(false);
+  // Trocar de aba fecha a edição do relatório: avisa antes se há texto não salvo.
+  const trocarAba = (nova: Tab) => {
+    if (nova === tab) return;
+    if (relatorioPendente.current && !window.confirm(CONFIRMA_DESCARTAR)) return;
+    relatorioPendente.current = false;
+    setTab(nova);
+  };
 
   return (
     <div>
@@ -116,7 +125,7 @@ export default function CandidatoPerfilTabs({ candidato, garantiaInfo, admissaoI
           return (
             <button
               key={t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => trocarAba(t.id)}
               style={{
                 padding: "10px 20px",
                 fontWeight: active ? 700 : 500,
@@ -161,7 +170,7 @@ export default function CandidatoPerfilTabs({ candidato, garantiaInfo, admissaoI
         </>
       )}
 
-      {tab === "entrevista" && <EntrevistaPerfil candidatoId={candidato.id} />}
+      {tab === "entrevista" && <EntrevistaPerfil candidatoId={candidato.id} onAlteracaoPendente={(p) => { relatorioPendente.current = p; }} />}
 
       {tab === "avaliacoes" && (
         <AvaliacoesPsicologicas candidatoId={candidato.id} />

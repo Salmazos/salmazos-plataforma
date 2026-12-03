@@ -1096,7 +1096,7 @@ await ok("portal: o cliente vê SOMENTE o relatório e as etiquetas: nenhuma per
   assert.ok(e);
   assert.equal(e.fumante, true, "a etiqueta 'Fumante' continua vindo (boolean calculado no servidor)");
   assert.equal(e.resumo, "OPERADOR A\n\nFulano ZZTEST da Silva, 28 anos, casado, é fumante. Informou problema de saúde ou uso de medicação controlada: hipertensão.\n\nPossui CNH categoria B.");
-  assert.equal(Object.keys(e).sort().join(), "finalizada_em,fumante,resumo", "só relatório, data e etiqueta (sem respostas, sem experiências, sem ids)");
+  assert.equal(Object.keys(e).sort().join(), "finalizada_em,fumante,resumo,revisado", "só relatório, data e etiquetas (sem respostas, sem experiências, sem ids)");
   assert.ok(!("respostas" in e) && !("experiencias" in e));
   const tudo = JSON.stringify(e);
   for (const proibido of ["Fuma?", "Idade", "Possui algum problema de saúde?", "Sim —", "Metalúrgica Acme", "Transportadora Beta", "Operava prensa", "Carga e descarga", "R$ 2.100", "Fim do contrato", "Mudou de cidade", "socialmente", "Bebe", "bebe", "pergunta", "resposta"]) assert.ok(!tudo.includes(proibido), `o portal não devolve: ${proibido}`);
@@ -1266,7 +1266,7 @@ await ok("sem ciência: a tela abre direto nas perguntas (sem aviso, caixinha ou
   for (const proibido of [/Antes de começar/, /type="checkbox"/, /TEXTO_CIENTE/, /ciente_candidato/, /Iniciar entrevista/, /setCiente/]) assert.ok(!proibido.test(modal), String(proibido));
   assert.match(modal, /Tentar de novo/);
   assert.match(modal, /Fazer nova entrevista/);
-  assert.match(modal, /CopiarRelatorio/);
+  assert.match(modal, /<EditorRelatorio/);
   assert.match(modal, /body: "\{\}"/);
   assert.ok(!/TEXTO_CIENTE_CANDIDATO/.test(readFileSync("src/lib/entrevistaEstruturada.ts", "utf8")));
   const rota = readFileSync("src/app/api/candidatos-vagas/[id]/entrevista/route.ts", "utf8");
@@ -1613,7 +1613,7 @@ await ok("experiências portal: o cliente NÃO recebe cartões de experiência (
   db.tabelas.entrevista_experiencias.push({ id: "ffffffff-0000-4000-8000-0000000000bb", entrevista_id: outra, ordem: 1, empresa: "EMPRESA DE OUTRA VAGA", cargo: "Cargo X", remuneracao: null, atividades: null, motivo_saida: null });
   const svc = createServiceClient();
   const e1 = await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV1, clienteId: "C1" });
-  assert.equal(Object.keys(e1).sort().join(), "finalizada_em,fumante,resumo", "só relatório, data e etiqueta");
+  assert.equal(Object.keys(e1).sort().join(), "finalizada_em,fumante,resumo,revisado", "só relatório, data e etiquetas");
   assert.ok(!("experiencias" in e1) && !("respostas" in e1));
   assert.ok(!JSON.stringify(e1).includes("OUTRA VAGA"));
   assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV2, clienteId: "C1" }), null, "vaga de outro cliente");
@@ -1637,7 +1637,7 @@ await ok("experiências portal: em andamento nada aparece; entrevista sem experi
   const id2 = await entrevistaPreenchida(db2);
   await chamar(FINALIZAR.POST, { metodo: "POST", params: { id: id2 } });
   const e = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
-  assert.equal(Object.keys(e).sort().join(), "finalizada_em,fumante,resumo");
+  assert.equal(Object.keys(e).sort().join(), "finalizada_em,fumante,resumo,revisado");
   void id;
 });
 
@@ -1782,11 +1782,14 @@ await ok("fonte da tela: dica discreta do período, botão Copiar relatório, te
   assert.match(copiar, /Copiado/);
   for (const p of ["src/components/ModalEntrevistaEstruturada.tsx", "src/components/EntrevistaPerfil.tsx"]) {
     const src = ler(p);
-    assert.match(src, /CopiarRelatorio/, p);
-    assert.match(src, /pre-line/, p);
+    assert.match(src, /<EditorRelatorio/, p);
     assert.match(src, /RELATÓRIO DA ENTREVISTA/, p);
     assert.ok(!/Gerar resumo|Resumo da IA|RESUMO DA IA|Gerando resumo/i.test(src), `${p}: sem "resumo" nos textos de tela`);
   }
+  const editor = ler("src/components/EditorRelatorio.tsx");
+  assert.match(editor, /<CopiarRelatorio/);
+  assert.match(editor, /pre-line/);
+  assert.ok(!/Gerar resumo|Resumo da IA|RESUMO DA IA|Gerando resumo/i.test(editor), 'sem "resumo" nos textos de tela');
   assert.match(ler("src/components/ModalEntrevistaEstruturada.tsx"), /Finalizar e gerar relatório/);
   assert.match(ler("src/components/EntrevistaPerfil.tsx"), /Gerar relatório/);
   const portal = ler("src/app/portal/(app)/candidato/[id]/page.tsx");

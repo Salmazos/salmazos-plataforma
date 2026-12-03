@@ -2,11 +2,12 @@ import { createServiceClient } from "@/lib/supabase/server";
 
 type ServiceClient = ReturnType<typeof createServiceClient>;
 
-// O cliente vê SOMENTE o relatório (texto do resumo) e duas etiquetas. Nenhuma pergunta, resposta ou experiência sai daqui: decisão do negócio.
+// O cliente vê SOMENTE o relatório (texto do resumo) e duas etiquetas. Do texto editado à mão sai só o boolean "revisado": nunca quem editou nem o original. Nenhuma pergunta, resposta ou experiência sai daqui: decisão do negócio.
 export interface EntrevistaParaCliente {
   finalizada_em: string | null;
   resumo: string;
   fumante: boolean;
+  revisado: boolean;
 }
 
 // ÚNICO caminho do portal até a entrevista. Alcance: SÓ a candidatura (candidatos_vagas) do cliente logado, e dela a entrevista FINALIZADA
@@ -33,7 +34,7 @@ export async function carregarEntrevistaParaCliente(
 
   const { data: entrevista } = await svc
     .from("entrevistas_candidato")
-    .select("id, finalizada_em, resumo_ia")
+    .select("id, finalizada_em, resumo_ia, resumo_editado_em")
     .eq("candidato_vaga_id", alvo.candidatoVagaId)
     .eq("status", "finalizada")
     .order("finalizada_em", { ascending: false })
@@ -51,5 +52,5 @@ export async function carregarEntrevistaParaCliente(
     .eq("visivel_cliente", true);
   const fumante = ((fuma ?? []) as { visivel_cliente: boolean; resposta_sim_nao: boolean | null }[]).some((r) => r.visivel_cliente === true && r.resposta_sim_nao === true);
 
-  return { finalizada_em: (entrevista as { finalizada_em: string | null }).finalizada_em, resumo, fumante };
+  return { finalizada_em: (entrevista as { finalizada_em: string | null }).finalizada_em, resumo, fumante, revisado: (entrevista as { resumo_editado_em?: string | null }).resumo_editado_em != null };
 }

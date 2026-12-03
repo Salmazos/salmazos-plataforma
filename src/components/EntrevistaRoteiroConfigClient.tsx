@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { PerguntaRoteiro, TipoResposta } from "@/lib/entrevistaEstruturada";
+import { ehComentarioRecrutador, type PerguntaRoteiro, type TipoResposta } from "@/lib/entrevistaEstruturada";
 
 const ROTULO_TIPO: Record<TipoResposta, string> = {
   sim_nao: "Sim/Não",
@@ -82,8 +82,8 @@ export default function EntrevistaRoteiroConfigClient() {
           return (
             <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderTop: i ? "1px solid #F3F4F6" : "none", opacity: p.ativo ? 1 : 0.55, flexWrap: "wrap" }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                <button type="button" style={btn} disabled={i === 0} onClick={() => mover(i, -1)} aria-label="Subir">↑</button>
-                <button type="button" style={btn} disabled={i === perguntas.length - 1} onClick={() => mover(i, 1)} aria-label="Descer">↓</button>
+                <button type="button" style={btn} disabled={i === 0 || ehComentarioRecrutador(p)} onClick={() => mover(i, -1)} aria-label="Subir">↑</button>
+                <button type="button" style={btn} disabled={i === perguntas.length - 1 || ehComentarioRecrutador(p) || ehComentarioRecrutador(perguntas[i + 1])} onClick={() => mover(i, 1)} aria-label="Descer">↓</button>
               </div>
               <input
                 value={texto}

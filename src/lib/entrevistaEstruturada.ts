@@ -39,8 +39,14 @@ export function respostaPreenchida(r: Pick<RespostaEntrevista, "tipo_resposta" |
   return r.resposta_sim_nao != null;
 }
 
+// "Comentários do recrutador": pergunta opcional que fica sempre no FIM do roteiro, vai ao relatório exatamente como digitada e nunca passa pela IA.
+export const CHAVE_COMENTARIO_RECRUTADOR = "comentario_recrutador";
+export const ORDEM_COMENTARIO_RECRUTADOR = 999;
+export const ehComentarioRecrutador = (r: { chave: string | null }) => r.chave === CHAVE_COMENTARIO_RECRUTADOR;
+
+// O comentário do recrutador é opcional: vazio não conta como pergunta sem resposta.
 export function contarSemResposta(respostas: RespostaEntrevista[]): number {
-  return respostas.filter((r) => !respostaPreenchida(r)).length;
+  return respostas.filter((r) => !ehComentarioRecrutador(r) && !respostaPreenchida(r)).length;
 }
 
 // "Sim — 2 filhos", "Não", "28 anos".
