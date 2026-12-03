@@ -2303,4 +2303,127 @@ await ok("Formação: verbo do começo vai para a 3ª pessoa no texto fixo e nos
   assert.ok(RIA.SISTEMA_NARRACAO.includes("Estudou até o"), "o prompt pede a 3ª pessoa");
 });
 
+// ── Completude da abertura (caso real: a IA deixou de fora "Mora com esposa e filhos.") ──
+const aberturaDe = (respostas: any[]) => REL.montarBlocos({ nome: "Ana", cargoVaga: null, respostas, experiencias: [] }).blocos.find((b: any) => b.id === "abertura");
+const recusa = (respostas: any[], texto: string) => RIA.validarNarracoes([aberturaDe(respostas)], JSON.stringify({ abertura: texto })).recusas.map((r: any) => r.motivo).join();
+
+await ok("completude: narrado sem 'Mora com' cai no texto fixo; com tudo, passa; faltando parte da resposta, cai", () => {
+  const rs = [R("idade", "texto", { texto: "30" }), R("mora_com", "texto", { texto: "Ele mora com esposa e filhos" })];
+  assert.equal(recusa(rs, "Ana, 30 anos."), "omitiu_mora_com");
+  assert.equal(recusa(rs, "Ana, 30 anos. Mora com esposa e filhos."), "");
+  assert.equal(recusa(rs, "Ana, 30 anos. Informou que mora com a esposa e os filhos."), "");
+  assert.equal(recusa(rs, "Ana, 30 anos. Mora com esposa."), "", "metade das palavras basta: só o fato que some por inteiro reprova");
+  assert.equal(recusa(rs, "Ana, 30 anos. Mora com amigos."), "omitiu_mora_com", "nenhuma palavra da resposta");
+  assert.equal(recusa(rs, "Ana, 30 anos. Tem esposa e filhos."), "omitiu_mora_com", "sem 'mora com'");
+  const narrado = REL.montarRelatorio({ nome: "Ana", cargoVaga: null, respostas: rs, experiencias: [], narrados: RIA.validarNarracoes([aberturaDe(rs)], JSON.stringify({ abertura: "Ana, 30 anos." })).aprovados });
+  assert.equal(narrado, "Ana, 30 anos. Mora com esposa e filhos.", "reprovado: vale o texto fixo");
+});
+
+await ok("completude: o sujeito digitado não se repete no texto fixo nem nos fatos; 'sozinho' e 'na casa dos pais' não viram 'mora com'", () => {
+  const casos: [string, string][] = [
+    ["Ele mora com esposa e filhos", "Mora com esposa e filhos."],
+    ["Ela mora com a mãe.", "Mora com a mãe."],
+    ["Moro com meus pais", "Mora com meus pais."],
+    ["mora com 2 filhos", "Mora com 2 filhos."],
+    ["Com o marido", "Mora com o marido."],
+    ["Mora atualmente com a avó", "Mora com a avó."],
+    ["Comadre e afilhado", "Mora com Comadre e afilhado."],
+    ["Sozinho", "Mora sozinho."],
+    ["Mora na casa dos pais", "Mora na casa dos pais."],
+  ];
+  for (const [digitado, esperado] of casos) {
+    const b = aberturaDe([R("mora_com", "texto", { texto: digitado })]);
+    assert.equal(b.fixo, `Ana. ${esperado}`, digitado);
+    assert.ok(!/mora com (ele|ela|moro|mora)\b/i.test(b.fixo), digitado);
+    assert.equal(recusa([R("mora_com", "texto", { texto: digitado })], b.fixo), "", `o próprio texto fixo passa: ${digitado}`);
+  }
+  assert.deepEqual(aberturaDe([R("mora_com", "texto", { texto: "Ele mora com esposa e filhos" })]).fatos, ["Nome: Ana", "Mora com: esposa e filhos"]);
+});
+
+await ok("completude: idade, estado civil, filhos, fumo, saúde, medicação e cirurgia — cada um que sumir derruba a narração", () => {
+  const rs = [
+    R("idade", "texto", { texto: "30" }), R("estado_civil", "texto", { texto: "Casado" }), R("filhos", "sim_nao_texto", { sim: true, texto: "2" }), R("fuma", "sim_nao", { sim: false }),
+    R("saude", "sim_nao_texto", { sim: true, texto: "diabetis" }), R("medicacao", "sim_nao_texto", { sim: false }), R("cirurgia_recente", "sim_nao_texto", { sim: true, texto: "visicula" }),
+  ];
+  const partes = {
+    idade: "Ana, 30 anos,", estado_civil: "casado,", filhos: "2 filhos.", fuma: "Informou que não possui vícios.",
+    saude: "Relatou que possui diabetes.", medicacao: "Não faz uso de medicação controlada.", cirurgia: "Contou que fez cirurgia recente de vesícula.",
+  };
+  const texto = (sem?: string) => Object.entries(partes).filter(([k]) => k !== sem).map(([, v]) => v).join(" ");
+  assert.equal(recusa(rs, texto()), "", "completo (com a ortografia corrigida) passa");
+  assert.equal(recusa(rs, texto().replace("2 filhos", "2")), "omitiu_filhos");
+  for (const k of ["estado_civil", "fuma", "saude", "medicacao"]) assert.equal(recusa(rs, texto(k)), `omitiu_${k}`, k);
+  for (const k of ["idade", "filhos", "cirurgia"]) assert.notEqual(recusa(rs, texto(k)), "", k);
+  assert.equal(recusa([R("filhos", "sim_nao_texto", { sim: false })], "Ana, com filhos."), "omitiu_filhos", "negação trocada");
+  assert.equal(recusa([R("cirurgia_recente", "sim_nao_texto", { sim: false })], "Ana."), "omitiu_cirurgia");
+  assert.equal(recusa([R("fuma", "sim_nao", { sim: true })], "Ana."), "omitiu_fuma");
+});
+
+await ok("completude: sem a pergunta mora_com nada muda; o prompt diz que com quem mora é obrigatório e que só o endereço fica de fora", () => {
+  const rs = [R("idade", "texto", { texto: "30" }), R("reside", "texto", { texto: "Centro" })];
+  assert.equal(recusa(rs, "Ana, 30 anos."), "");
+  assert.ok(!aberturaDe(rs).obrigatorios.some((o: any) => o.nome === "mora_com"));
+  assert.ok(!JSON.stringify(RIA.montarEntradaIa([aberturaDe(rs)])).includes("obrigatorios"), "a regra não vai à IA");
+  assert.match(RIA.SISTEMA_NARRACAO, /Com quem a pessoa mora é OBRIGATÓRIO/);
+  assert.match(RIA.SISTEMA_NARRACAO, /Só o ENDEREÇO \(bairro, cidade, rua\) não deve ser escrito/);
+  assert.ok(!RIA.SISTEMA_NARRACAO.includes("Não escreva onde a pessoa mora"));
+});
+
+// ── Completude não pune reescrita (casos reais da candidata de teste) ──
+const REESCRITA = [
+  R("idade", "texto", { texto: "23 anos" }), R("estado_civil", "texto", { texto: "Casado" }), R("filhos", "sim_nao_texto", { sim: true, texto: "Possui 4 filhos" }), R("fuma", "sim_nao", { sim: true }),
+  R("saude", "sim_nao_texto", { sim: true, texto: "O candidato relatou que possui pressão alta controlada" }),
+  R("medicacao", "sim_nao_texto", { sim: true, texto: "toma diariamente losartana" }),
+  R("cirurgia_recente", "sim_nao_texto", { sim: true, texto: "Operou do menisco esquerdo" }),
+  R("mora_com", "texto", { texto: "Ele mora com esposa e filhos" }),
+];
+const FLUENTE = {
+  inicio: "Ana, 23 anos, casado, possui 4 filhos.",
+  saude: "Informou que possui pressão alta controlada.",
+  medicacao: "Relatou que faz uso diário de losartana.",
+  cirurgia: "Submeteu-se a cirurgia recente do menisco esquerdo.",
+  fuma: "É fumante.",
+  mora: "Mora com esposa e filhos.",
+};
+const fluente = (troca: Partial<typeof FLUENTE> = {}) => Object.values({ ...FLUENTE, ...troca }).filter(Boolean).join(" ");
+
+await ok("completude: narrado fluente passa (saúde sem 'candidato relatou', medicação 'uso diário', cirurgia sem 'operou', 'Mora com…', 'possui 4 filhos')", () => {
+  assert.equal(recusa(REESCRITA, fluente()), "");
+  assert.equal(recusa(REESCRITA, fluente({ medicacao: "Toma losartana todos os dias." })), "");
+  assert.equal(recusa(REESCRITA, fluente({ saude: "Contou ter pressão controlada." })), "", "2 de 3 palavras do detalhe");
+});
+
+await ok("completude: o fato que some por inteiro reprova (medicação, cirurgia, 'Mora com', problema de saúde); número é obrigatório", () => {
+  assert.equal(recusa(REESCRITA, fluente({ medicacao: "" })), "omitiu_medicacao");
+  assert.equal(recusa(REESCRITA, fluente({ medicacao: "Faz uso de medicação controlada." })), "omitiu_medicacao", "sem o remédio informado");
+  assert.notEqual(recusa(REESCRITA, fluente({ cirurgia: "" })), "");
+  assert.equal(recusa(REESCRITA, fluente({ cirurgia: "Fez cirurgia recente." })), "omitiu_cirurgia", "sem nada do detalhe");
+  assert.equal(recusa(REESCRITA, fluente({ mora: "" })), "omitiu_mora_com");
+  assert.equal(recusa(REESCRITA, fluente({ saude: "" })), "omitiu_saude");
+  assert.notEqual(recusa(REESCRITA, fluente({ saude: "Informou que possui problema de saúde." })), "", "nenhuma palavra do detalhe");
+  assert.notEqual(recusa(REESCRITA, fluente({ inicio: "Ana, 23 anos, casado, possui filhos." })), "", "sumiu o 4");
+});
+
+// ── Texto fixo: frase digitada no detalhe de saúde e filhos depois da vírgula ──
+const fixoZZ = (respostas: any[]) => REL.montarBlocos({ nome: "ZZTEST Candidata Reativacao", cargoVaga: null, respostas, experiencias: [] }).blocos[0];
+
+await ok("texto fixo: candidata de teste sem 'candidato relatou' e com 'possui 4 filhos' em minúscula", () => {
+  const resto = "Informou que possui pressão alta controlada. Informou que faz uso de medicação controlada: toma diariamente losartana. Informou que fez cirurgia recente: Operou do menisco esquerdo. Mora com esposa e filhos.";
+  assert.equal(fixoZZ(REESCRITA).fixo, `ZZTEST Candidata Reativacao, 23 anos, casado, possui 4 filhos, é fumante. ${resto}`);
+  assert.equal(fixoZZ(REESCRITA.filter((r: any) => r.chave !== "fuma")).fixo, `ZZTEST Candidata Reativacao, 23 anos, casado, possui 4 filhos. ${resto}`);
+  assert.equal(fixoZZ(REESCRITA).obrigatorios.find((o: any) => o.nome === "saude").trechos, "pressão alta controlada", "a conferência usa o detalhe limpo");
+});
+
+await ok("texto fixo: variações do detalhe de saúde (nova e combinada antiga) nunca escrevem 'candidato'", () => {
+  const de = (chave: string, texto: string) => REL.montarBlocos({ nome: "Ana", cargoVaga: null, respostas: [R(chave, "sim_nao_texto", { sim: true, texto })], experiencias: [] }).blocos[0].fixo;
+  for (const t of ["Tenho pressão alta", "Possui pressão alta.", "TEM pressão alta", "A candidata informou que tem pressão alta", "Ela disse que possui pressão alta", "pressão alta"]) {
+    assert.equal(de("saude", t), "Ana. Informou que possui pressão alta.", t);
+    assert.equal(de("saude_medicacao", t), "Ana. Informou problema de saúde ou uso de medicação controlada: pressão alta.", t);
+  }
+  assert.equal(de("saude", "Possui diabetes"), "Ana. Informou que possui diabetes.");
+  assert.equal(de("saude", "O candidato relatou que sente dores na coluna"), "Ana. Informou que sente dores na coluna.");
+  assert.doesNotMatch(de("saude", "Dor que o candidato sente"), /candidat/i);
+  assert.equal(de("saude", "Possui"), "Ana. Informou que possui problema de saúde.");
+});
+
 console.log(`\n${n} verificações OK`);

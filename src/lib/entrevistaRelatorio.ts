@@ -44,6 +44,16 @@ export interface BlocoRelatorio {
   // (", durante T, no período de A a B", NESSA ORDEM; sem tempo, ", no período de A a B"). Comparação sem acento e sem diferença de maiúsculas.
   comeca?: string;
   exige?: string[];
+  // Completude: o que o texto narrado NÃO pode deixar de dizer (a IA às vezes omite um fato e nenhuma outra regra percebe).
+  obrigatorios?: FatoObrigatorio[];
+}
+
+// `padrao`: precisa casar no texto narrado normalizado (minúsculas, sem acento). `trechos`: texto digitado do qual ao menos metade das palavras principais
+// (e todos os números) precisa aparecer.
+export interface FatoObrigatorio {
+  nome: string;
+  padrao?: RegExp;
+  trechos?: string;
 }
 
 // Perguntas separadas ('saude' e 'medicacao'): o relatório só diz o que foi respondido; o que não foi respondido (ou foi "Não" em saúde) não é mencionado.
@@ -208,6 +218,34 @@ export function formacaoEmTerceiraPessoa(digitado: string): string {
 
 const maiuscula = (t: string) => `${t.charAt(0).toLocaleUpperCase("pt-BR")}${t.slice(1)}`;
 
+// "Ele mora com esposa e filhos", "Moro com a mãe", "Com os pais" -> só com quem mora, para a frase não repetir o sujeito nem o verbo.
+const SUJEITO_MORA_COM = /^(?:(?:ele|ela|eu)\s+)?(?:(?:mora|moro)(?![\p{L}])\s*)?(?:atualmente\s+)?(?:com(?![\p{L}])\s*)?/iu;
+// "Sozinho", "na casa dos pais": não é "mora com", e sim "mora …".
+const MORA_SEM_COM = /^(?:s[oó]|sozinh[oa]|em|no|na|nos|nas|num|numa)(?![\p{L}])/iu;
+
+const AFIRMA_FUMO = /\bfuma|\btabag|\bcigarr/;
+const NEGA_FUMO = /\b(nao|nem|sem|nenhum)\b[^.]{0,30}\b(vicios?|fuma\w*)/;
+const NEGA_FILHOS = /\b(sem|nem|nenhum|nao (tem|possui))\s+filh/;
+const NEGA_MEDICACAO = /\b(nao|nem|sem|nenhum\w*)\b[^.]{0,40}\b(medica|remedio)/;
+const NEGA_CIRURGIA = /\b(nao|nem|sem|nenhuma)\b[^.]{0,40}cirurgia|cirurgia[^.]{0,30}\bnao\b/;
+
+// O detalhe de saúde às vezes é digitado como frase inteira ("O candidato relatou que possui pressão alta", "Tenho diabetes"): o começo que a frase do
+// relatório já escreve sai, e o relatório nunca chama a pessoa de "candidato"/"candidata".
+const SUJEITO_DE_RELATO = /^(?:(?:o\s+|a\s+)?candidat[oa]|a\s+pessoa|ele|ela|eu)(?![a-z0-9])[\s,]*/;
+const VERBO_DE_RELATO = /^(?:relatou|relata|disse|diz|informou|informa|contou|conta|falou|fala)\s+que(?![a-z0-9])\s*/;
+// "Tem que operar" não é posse: fica como digitado.
+const VERBO_DE_POSSE = /^(?:possui|possuo|tem|tenho)(?![a-z0-9])(?!\s+que(?![a-z0-9]))[\s:,]*/;
+
+// `posse`: false quando sobrou outra frase ("O candidato relatou que sente dores" -> "sente dores"), que não cabe depois de "possui".
+function detalheDeSaude(texto: string): { detalhe: string; posse: boolean } {
+  const digitado = semPontoFinal(texto);
+  const semRelato = tirarPrefixos(tirarPrefixos(digitado, SUJEITO_DE_RELATO), VERBO_DE_RELATO);
+  const semPosse = tirarPrefixos(semRelato, VERBO_DE_POSSE);
+  const posse = semPosse !== semRelato || semRelato === limpar(digitado).normalize("NFC");
+  const detalhe = semPosse.replace(/(?<![\p{L}])(?:[oa]\s+)candidat[oa](?![\p{L}])/giu, "a pessoa").replace(/(?<![\p{L}])candidat[oa](?![\p{L}])/giu, "pessoa");
+  return { detalhe, posse };
+}
+
 // Abertura: nome, idade, estado civil, filhos, vícios (só a pergunta "Fuma?"), saúde/medicação (a pergunta combinada antiga 'saude_medicacao', das
 // entrevistas já feitas, OU as novas 'saude' e 'medicacao'), cirurgia e com quem mora.
 // Sem resposta (ou se for interna) o fato some: nunca se afirma "sem vícios" sem a resposta.
@@ -217,6 +255,8 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
   const partes: string[] = [];
   const frases: string[] = [];
   const instrucoes: string[] = [];
+  const obrigatorios: FatoObrigatorio[] = [];
+  const exigir = (nome: string, regra: Omit<FatoObrigatorio, "nome">) => obrigatorios.push({ nome, ...regra });
   if (nomeLimpo) fatos.push(`Nome: ${nomeLimpo}`);
 
   const idade = m.get("idade")?.texto;
@@ -224,12 +264,14 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
     const t = /anos?\b/i.test(idade) ? limpar(idade) : /^\d+$/.test(limpar(idade)) ? `${limpar(idade)} anos` : limpar(idade);
     fatos.push(`Idade: ${t}`);
     partes.push(t);
+    exigir("idade", { trechos: t.replace(/\banos?\b/gi, " ") });
   }
   const civil = m.get("estado_civil")?.texto;
   if (civil) {
     const t = limpar(civil).toLocaleLowerCase("pt-BR");
     fatos.push(`Estado civil: ${t}`);
     partes.push(t);
+    exigir("estado_civil", { trechos: t });
   }
   const filhos = m.get("filhos");
   if (filhos && filhos.sim != null) {
@@ -239,37 +281,50 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
     else if (/^\d+$/.test(limpar(filhos.texto))) t = `${limpar(filhos.texto)} ${Number(limpar(filhos.texto)) === 1 ? "filho" : "filhos"}`;
     else t = semPontoFinal(filhos.texto);
     fatos.push(`Filhos: ${t}`);
-    partes.push(t);
+    // Vem depois de vírgula no texto fixo: "casado, possui 4 filhos" (se for a primeira palavra da frase, a maiúscula volta na montagem).
+    partes.push(`${t.charAt(0).toLocaleLowerCase("pt-BR")}${t.slice(1)}`);
+    // Texto livre ("duas meninas") é conferido palavra a palavra; nos textos do sistema basta falar de filhos (ou negar).
+    const livre = filhos.sim === true && !!filhos.texto && !/^\d+(\s+filh\w*)?$/i.test(limpar(filhos.texto));
+    exigir("filhos", filhos.sim === false ? { padrao: NEGA_FILHOS } : livre ? { trechos: t } : { padrao: /\bfilh/ });
   }
   const fuma = m.get("fuma");
   if (fuma && fuma.sim != null) {
     const t = fuma.sim ? "é fumante" : "não possui vícios";
     fatos.push(`Vícios: ${t}`);
     partes.push(t);
+    exigir("fuma", { padrao: fuma.sim ? AFIRMA_FUMO : NEGA_FUMO });
   }
   const saude = m.get("saude_medicacao");
   if (saude && saude.sim != null) {
+    const detalhe = saude.texto ? detalheDeSaude(saude.texto).detalhe : "";
     // Não: as duas negações são fato (a pessoa respondeu Não à pergunta combinada). Sim: o fato NÃO traz negação nenhuma e a IA só pode usar o detalhe.
     if (saude.sim === false) {
       fatos.push("Informou que não possui problemas de saúde e não faz uso de medicação controlada.");
       frases.push("Informou que não possui problemas de saúde e não faz uso de medicação controlada.");
-    } else if (saude.texto) {
-      fatos.push(`Respondeu SIM à pergunta combinada sobre problema de saúde ou uso de medicação controlada. Detalhe informado: ${semPontoFinal(saude.texto)}.`);
-      frases.push(`Informou problema de saúde ou uso de medicação controlada: ${semPontoFinal(saude.texto)}.`);
+      exigir("saude", { padrao: /\bsaude\b/ });
+      exigir("medicacao", { padrao: NEGA_MEDICACAO });
+    } else if (detalhe) {
+      exigir("saude", { trechos: detalhe });
+      fatos.push(`Respondeu SIM à pergunta combinada sobre problema de saúde ou uso de medicação controlada. Detalhe informado: ${detalhe}.`);
+      frases.push(`Informou problema de saúde ou uso de medicação controlada: ${detalhe}.`);
       instrucoes.push(INSTRUCAO_SAUDE_COMBINADA);
     } else {
       fatos.push("Respondeu SIM à pergunta combinada sobre problema de saúde ou uso de medicação controlada, sem detalhar.");
       frases.push("Informou problema de saúde ou uso de medicação controlada, sem detalhar.");
+      exigir("saude", { padrao: /\bsaude\b/ });
+      exigir("medicacao", { padrao: /\b(medica|remedio)/ });
       instrucoes.push(INSTRUCAO_SAUDE_COMBINADA);
     }
   }
   // Perguntas novas, separadas. Saúde Não ou em branco: nada. Medicação Não: fato explícito (é a ÚNICA negação de medicação que a IA pode escrever).
   const saudeNova = m.get("saude");
   if (saudeNova && saudeNova.sim === true) {
-    const d = saudeNova.texto ? semPontoFinal(saudeNova.texto) : "";
-    fatos.push(d ? `Informou que possui ${d}.` : "Informou que possui problema de saúde.");
-    frases.push(d ? `Informou que possui ${d}.` : "Informou que possui problema de saúde.");
+    const { detalhe: d, posse } = detalheDeSaude(saudeNova.texto ?? "");
+    const frase = d ? `Informou que ${posse ? "possui " : ""}${d}.` : "Informou que possui problema de saúde.";
+    fatos.push(frase);
+    frases.push(frase);
     instrucoes.push(INSTRUCAO_SAUDE_SEPARADA);
+    exigir("saude", d ? { trechos: d } : { padrao: /\bsaude\b/ });
   }
   const medicacao = m.get("medicacao");
   if (medicacao && medicacao.sim === true) {
@@ -277,9 +332,11 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
     fatos.push(d ? `Faz uso de medicação controlada: ${d}.` : "Faz uso de medicação controlada.");
     frases.push(d ? `Informou que faz uso de medicação controlada: ${d}.` : "Informou que faz uso de medicação controlada.");
     if (!instrucoes.includes(INSTRUCAO_SAUDE_SEPARADA)) instrucoes.push(INSTRUCAO_SAUDE_SEPARADA);
+    exigir("medicacao", d ? { trechos: d } : { padrao: /\b(medica|remedio)/ });
   } else if (medicacao && medicacao.sim === false) {
     fatos.push("Não faz uso de medicação controlada.");
     frases.push("Informou que não faz uso de medicação controlada.");
+    exigir("medicacao", { padrao: NEGA_MEDICACAO });
     if (!instrucoes.includes(INSTRUCAO_SAUDE_SEPARADA)) instrucoes.push(INSTRUCAO_SAUDE_SEPARADA);
   }
   const cirurgia = m.get("cirurgia_recente");
@@ -287,7 +344,9 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
     if (cirurgia.sim === false) {
       fatos.push("Cirurgia recente: não fez");
       frases.push("Informou que não fez cirurgia recente.");
+      exigir("cirurgia", { padrao: NEGA_CIRURGIA });
     } else if (cirurgia.texto) {
+      exigir("cirurgia", { padrao: /\bcirurg/, trechos: semPontoFinal(cirurgia.texto) });
       fatos.push(`Respondeu SIM à pergunta 'Fez cirurgia RECENTE?'. Detalhe: ${semPontoFinal(cirurgia.texto)}.`);
       instrucoes.push(INSTRUCAO_CIRURGIA_RECENTE);
       frases.push(`Informou que fez cirurgia recente: ${semPontoFinal(cirurgia.texto)}.`);
@@ -295,14 +354,18 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
       fatos.push("Respondeu SIM à pergunta 'Fez cirurgia RECENTE?', sem detalhar.");
       instrucoes.push(INSTRUCAO_CIRURGIA_RECENTE);
       frases.push("Informou que fez cirurgia recente.");
+      exigir("cirurgia", { padrao: /\bcirurg/ });
     }
   }
   const mora = m.get("mora_com")?.texto;
   if (mora) {
-    const resto = semPontoFinal(mora).replace(/^mora\s+com\s+/i, "");
+    const resto = semPontoFinal(mora).replace(SUJEITO_MORA_COM, "");
     if (resto) {
-      fatos.push(`Mora com: ${resto}`);
-      frases.push(`Mora com ${resto}.`);
+      const semCom = MORA_SEM_COM.test(resto);
+      const dito = semCom ? `${resto.charAt(0).toLocaleLowerCase("pt-BR")}${resto.slice(1)}` : resto;
+      fatos.push(semCom ? `Mora: ${dito}` : `Mora com: ${dito}`);
+      frases.push(semCom ? `Mora ${dito}.` : `Mora com ${dito}.`);
+      exigir("mora_com", { padrao: semCom ? /\bmora\b/ : /\bmora com\b/, trechos: dito });
     }
   }
   // "Reside em X." / "Reside no bairro X." é linha FIXA logo abaixo da abertura (quebra simples): o endereço nunca passa pela IA.
@@ -319,6 +382,7 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
     fixo: [textoFixo, linhaReside].filter(Boolean).join("\n"),
     ...(linhaReside ? { depois: [linhaReside] } : {}),
     ...(instrucoes.length > 0 ? { instrucoes } : {}),
+    ...(obrigatorios.length > 0 ? { obrigatorios } : {}),
   };
 }
 

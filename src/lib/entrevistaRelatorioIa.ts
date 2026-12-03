@@ -21,7 +21,7 @@ export const SISTEMA_NARRACAO =
   'Não avalie a pessoa, não opine e não conclua nada (nada de "perfil", "adequado", "ideal", "estável", "recomendo", "nota", "facilidade de aprendizado", "comprometimento" ou "dedicado"; nenhum adjetivo ou característica de perfil que a pessoa não tenha dito). Não interprete o motivo da saída. Nunca use "o candidato" nem "a candidata": use o nome na primeira menção e, depois, repita o nome ou reescreva a frase de forma neutra (os fatos não trazem o gênero, então não use "ela" nem "ele"). Não flexione gênero por conta própria: o estado civil fica como foi digitado.\n' +
   REGRA_NEGACAO + '\n' +
   'Estrutura: cada bloco é UM texto, em uma única linha. Você recebe apenas estes blocos (o sistema escreve sozinho o título, o endereço, a remuneração, o motivo da saída e a CNH; não os mencione):\n' +
-  '- "abertura": no estilo "{Nome}, {idade} anos, {estado civil como digitado}, {filhos}." seguido de "Informou que …" (saúde e medicação, cirurgia, vícios e com quem mora) em frases naturais. Não escreva onde a pessoa mora.\n' +
+  '- "abertura": no estilo "{Nome}, {idade} anos, {estado civil como digitado}, {filhos}." seguido de "Informou que …" (saúde e medicação, cirurgia, vícios e com quem mora) em frases naturais. Com quem a pessoa mora é OBRIGATÓRIO: havendo o fato "Mora com", escreva "Mora com …" com tudo o que foi informado (havendo o fato "Mora", escreva "Mora …"). Só o ENDEREÇO (bairro, cidade, rua) não deve ser escrito: o sistema o acrescenta.\n' +
   '- "formacao": o sistema já escreve o rótulo "Formação | Conhecimentos:". Escreva SOMENTE o que vem depois dele (escolaridade e cursos, com a ortografia corrigida), sem repetir o rótulo. Verbo digitado em primeira pessoa passa para a terceira ("Estudei" ou "Estudo até o…" vira "Estudou até o…"; quem diz que ainda está estudando, "Estuda"), sem acrescentar escola, curso, ano ou situação.\n' +
   '- "sem_registro_e_carteira": o trabalho sem registro (diária ou freelancer) e o último registro em carteira. A pergunta sobre trabalho sem registro é no presente: quando a resposta é Sim, "Atualmente …" é permitido.\n' +
   '- "exp_N": uma experiência, no estilo "Trabalhou na empresa X como Y, durante T, no período de A a B." (use só o que os fatos trazem: sem período, sem tempo) e depois as atividades em texto corrido. ' + REGRA_EXPERIENCIA + '\n' +
@@ -31,7 +31,7 @@ export const SISTEMA_NARRACAO =
   'Responda APENAS com JSON no formato {"<id do bloco>": "<texto do parágrafo>"}, com todos os ids recebidos e nenhum a mais.';
 
 export const AVISO_REFORCO_NARRACAO =
-  'ATENÇÃO: a versão anterior destes blocos foi recusada. Reescreva usando EXATAMENTE os mesmos números, datas, valores, tempo, nomes de empresa e cargo dos fatos, sem acrescentar nenhuma palavra com inicial maiúscula que não esteja nos fatos, sem "ela" nem "ele", sem "candidato" nem "candidata" e sem nenhuma avaliação. ' + REGRA_EXPERIENCIA + ' Se o fato for cirurgia RECENTE (resposta Sim), use a palavra "recente". ' + REGRA_NEGACAO;
+  'ATENÇÃO: a versão anterior destes blocos foi recusada. Reescreva usando EXATAMENTE os mesmos números, datas, valores, tempo, nomes de empresa e cargo dos fatos, sem acrescentar nenhuma palavra com inicial maiúscula que não esteja nos fatos, sem "ela" nem "ele", sem "candidato" nem "candidata" e sem nenhuma avaliação. Não deixe NENHUM fato de fora (idade, estado civil, filhos, saúde, medicação, cirurgia, vícios e com quem mora). ' + REGRA_EXPERIENCIA + ' Se o fato for cirurgia RECENTE (resposta Sim), use a palavra "recente". ' + REGRA_NEGACAO;
 
 export function montarEntradaIa(blocos: BlocoRelatorio[]): { blocos: { id: string; fatos: string[]; instrucoes?: string[] }[] } {
   return { blocos: blocos.map((b) => ({ id: b.id, fatos: b.fatos, ...(b.instrucoes && b.instrucoes.length > 0 ? { instrucoes: b.instrucoes } : {}) })) };
@@ -94,6 +94,35 @@ function temMaiusculaNova(texto: string, fatos: string): boolean {
   return false;
 }
 
+// Palavras que não carregam o fato: artigos, preposições, possessivos, pronomes, o que a IA é PROIBIDA de escrever ("candidato") e os verbos e advérbios que
+// a narração troca ("relatou que toma diariamente" -> "informou que faz uso diário").
+const SEM_PESO = new Set(
+  ("a o e as os um uma de da do das dos em no na nos nas com que ao aos por para seu sua seus suas meu minha meus minhas dele dela ele ela eu se sim " +
+    "candidato candidata relatou relata relatei informou informa informei disse diz contou conta declarou declara " +
+    "mora moro tem tenho tinha possui possuo faz faco fez fiz usa uso usando toma tomo tomando opera operei operou operado operada realizou realizei realizado realizada " +
+    "atualmente diariamente diario diaria dia dias todo toda todos todas").split(" ")
+);
+
+// Mesma palavra pelo radical (5 primeiras letras; palavra menor compara inteira) ou por correção de ortografia da IA ("visicula" -> "vesícula"):
+// 1 letra de diferença a partir de 4 letras, 2 a partir de 8.
+const mesmaPalavra = (a: string, b: string) =>
+  a === b || (a.length >= 5 && b.length >= 5 && a.slice(0, 5) === b.slice(0, 5)) || (a.length >= 4 && distancia(a, b) <= (a.length >= 8 ? 2 : 1));
+
+// Nome do primeiro fato obrigatório que SUMIU do texto narrado (normalizado), ou null. Reescrever não é omitir: de um trecho digitado basta metade das
+// palavras principais (arredondando para cima); números e datas têm de vir todos.
+function fatoOmitido(bloco: BlocoRelatorio, normalizado: string): string | null {
+  const doTexto: string[] = normalizado.match(PALAVRAS) ?? [];
+  const sumiu = (trechos: string) => {
+    const principais = (semAcento(trechos).match(PALAVRAS) ?? []).filter((p) => /\d/.test(p) || (p.length > 1 && !SEM_PESO.has(p)));
+    if (principais.some((p) => /\d/.test(p) && !doTexto.includes(p))) return true;
+    const palavras = principais.filter((p) => !/\d/.test(p));
+    return palavras.filter((p) => doTexto.some((q) => mesmaPalavra(p, q))).length < Math.ceil(palavras.length / 2);
+  };
+  const corrido = normalizado.replace(/\s+/g, " ");
+  const omitido = (bloco.obrigatorios ?? []).find((o) => (o.padrao && !o.padrao.test(corrido)) || (o.trechos != null && sumiu(o.trechos)));
+  return omitido ? omitido.nome : null;
+}
+
 // Nome da primeira regra violada pelo texto narrado de UM bloco (ou null se aprovado). Só o nome vai para o log.
 export function motivoReprovacao(bloco: BlocoRelatorio, texto: string): string | null {
   const fatos = bloco.fatos.join(" ");
@@ -122,6 +151,9 @@ export function motivoReprovacao(bloco: BlocoRelatorio, texto: string): string |
   const regra = regraViolada(texto);
   if (regra && !regraViolada(fatos)) return regra;
   if (temMaiusculaNova(texto, fatos)) return "palavra_nova";
+  // Por último: o texto não inventou nada, mas pode ter deixado um fato de fora.
+  const omitido = fatoOmitido(bloco, t);
+  if (omitido) return `omitiu_${omitido}`;
   return null;
 }
 
