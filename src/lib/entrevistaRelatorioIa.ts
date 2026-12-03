@@ -3,11 +3,11 @@
 // TEXTO FIXO daquele bloco, depois de uma segunda tentativa só para os reprovados. A IA nunca bloqueia nada.
 // Mesmo padrão e mesmo modelo das demais IAs da plataforma (fetch direto, ANTHROPIC_API_KEY, sem serviço novo). Log só com id do bloco e nome da regra.
 import { normalizarParaRegras, regraViolada } from "@/lib/entrevistaEstruturada";
-import type { BlocoRelatorio } from "@/lib/entrevistaRelatorio";
+import { NEGA_FUMO, NEGA_VICIO, type BlocoRelatorio } from "@/lib/entrevistaRelatorio";
 
 // Regra contra negação inventada (caso real: "Sim, pressão alta controlada" virou "e NÃO faz uso de medicação"). Vale no prompt e no aviso de reforço.
 export const REGRA_NEGACAO =
-  "Nunca afirme que a pessoa NÃO faz, NÃO tem ou NÃO possui algo se os fatos não disserem isso explicitamente com a palavra 'não' ou 'sem'. Uma resposta 'Sim' a uma pergunta que junta duas coisas não diz nada sobre cada coisa separada: use apenas o detalhe informado, sem completar o que faltou.";
+  "Nunca afirme que a pessoa NÃO faz, NÃO tem ou NÃO possui algo se os fatos não disserem isso explicitamente com a palavra 'não' ou 'sem'. Uma resposta 'Sim' a uma pergunta que junta duas coisas não diz nada sobre cada coisa separada: use apenas o detalhe informado, sem completar o que faltou. 'Não fuma' e 'não possui vícios' são coisas diferentes: escreva cada uma SOMENTE se estiver nos fatos, e nunca troque uma pela outra.";
 
 // Padrão da Salmazos para cada experiência (a validação exige). Vale no prompt e no aviso de reforço.
 export const REGRA_EXPERIENCIA =
@@ -21,17 +21,17 @@ export const SISTEMA_NARRACAO =
   'Não avalie a pessoa, não opine e não conclua nada (nada de "perfil", "adequado", "ideal", "estável", "recomendo", "nota", "facilidade de aprendizado", "comprometimento" ou "dedicado"; nenhum adjetivo ou característica de perfil que a pessoa não tenha dito). Não interprete o motivo da saída. Nunca use "o candidato" nem "a candidata": use o nome na primeira menção e, depois, repita o nome ou reescreva a frase de forma neutra (os fatos não trazem o gênero, então não use "ela" nem "ele"). Não flexione gênero por conta própria: o estado civil fica como foi digitado.\n' +
   REGRA_NEGACAO + '\n' +
   'Estrutura: cada bloco é UM texto, em uma única linha. Você recebe apenas estes blocos (o sistema escreve sozinho o título, o endereço, a remuneração, o motivo da saída e a CNH; não os mencione):\n' +
-  '- "abertura": no estilo "{Nome}, {idade} anos, {estado civil como digitado}, {filhos}." seguido de "Informou que …" (saúde e medicação, cirurgia, vícios e com quem mora) em frases naturais. Com quem a pessoa mora é OBRIGATÓRIO: havendo o fato "Mora com", escreva "Mora com …" com tudo o que foi informado (havendo o fato "Mora", escreva "Mora …"). Só o ENDEREÇO (bairro, cidade, rua) não deve ser escrito: o sistema o acrescenta.\n' +
+  '- "abertura": no estilo "{Nome}, {idade} anos, {estado civil como digitado}, {filhos}, {é fumante ou não fuma}." seguido de "Informou que …" (vícios, saúde e medicação, cirurgia e com quem mora) em frases naturais. Havendo fato sobre vícios (possui, quais, ou não possui), ele é OBRIGATÓRIO. Com quem a pessoa mora é OBRIGATÓRIO: havendo o fato "Mora com", escreva "Mora com …" com tudo o que foi informado (havendo o fato "Mora", escreva "Mora …"). Só o ENDEREÇO (bairro, cidade, rua) não deve ser escrito: o sistema o acrescenta.\n' +
   '- "formacao": o sistema já escreve o rótulo "Formação | Conhecimentos:". Escreva SOMENTE o que vem depois dele (escolaridade e cursos, com a ortografia corrigida), sem repetir o rótulo. Verbo digitado em primeira pessoa passa para a terceira ("Estudei" ou "Estudo até o…" vira "Estudou até o…"; quem diz que ainda está estudando, "Estuda"), sem acrescentar escola, curso, ano ou situação.\n' +
   '- "sem_registro_e_carteira": o trabalho sem registro (diária ou freelancer) e o último registro em carteira. A pergunta sobre trabalho sem registro é no presente: quando a resposta é Sim, "Atualmente …" é permitido.\n' +
   '- "exp_N": uma experiência, no estilo "Trabalhou na empresa X como Y, durante T, no período de A a B." (use só o que os fatos trazem: sem período, sem tempo) e depois as atividades em texto corrido. ' + REGRA_EXPERIENCIA + '\n' +
   'Cirurgia: a pergunta é sobre cirurgia RECENTE. Quando os fatos disserem que a resposta foi Sim, escreva "cirurgia recente" no texto; nunca apenas "cirurgia".\n' +
   'Atividades: escreva em texto corrido SOMENTE o que foi digitado, variando a abertura ("Suas atividades envolviam…", "Era responsável por…", "Atuava na…"). Texto digitado curto vira parágrafo curto. Nunca complete com atividades típicas do cargo.\n' +
-  'Exemplos do tom desejado (não copie os fatos): "Rodrigo Ewalt Yek, 45 anos, divorciado, sem filhos. Informou que não possui problemas de saúde, não faz o uso de medicação controlada e não possui vícios." e "Trabalhou na empresa Covolan Indústria Têxtil Ltda, no período de 02/10/2024 a 12/08/2025, no cargo de Tecelão III. Suas atividades envolviam a operação e o monitoramento de teares industriais na fabricação de tecidos."\n' +
+  'Exemplos do tom desejado (não copie os fatos): "Rodrigo Ewalt Yek, 45 anos, divorciado, sem filhos. Informou que não possui problemas de saúde e não faz o uso de medicação controlada." e "Trabalhou na empresa Covolan Indústria Têxtil Ltda, no período de 02/10/2024 a 12/08/2025, no cargo de Tecelão III. Suas atividades envolviam a operação e o monitoramento de teares industriais na fabricação de tecidos."\n' +
   'Responda APENAS com JSON no formato {"<id do bloco>": "<texto do parágrafo>"}, com todos os ids recebidos e nenhum a mais.';
 
 export const AVISO_REFORCO_NARRACAO =
-  'ATENÇÃO: a versão anterior destes blocos foi recusada. Reescreva usando EXATAMENTE os mesmos números, datas, valores, tempo, nomes de empresa e cargo dos fatos, sem acrescentar nenhuma palavra com inicial maiúscula que não esteja nos fatos, sem "ela" nem "ele", sem "candidato" nem "candidata" e sem nenhuma avaliação. Não deixe NENHUM fato de fora (idade, estado civil, filhos, saúde, medicação, cirurgia, vícios e com quem mora). ' + REGRA_EXPERIENCIA + ' Se o fato for cirurgia RECENTE (resposta Sim), use a palavra "recente". ' + REGRA_NEGACAO;
+  'ATENÇÃO: a versão anterior destes blocos foi recusada. Reescreva usando EXATAMENTE os mesmos números, datas, valores, tempo, nomes de empresa e cargo dos fatos, sem acrescentar nenhuma palavra com inicial maiúscula que não esteja nos fatos, sem "ela" nem "ele", sem "candidato" nem "candidata" e sem nenhuma avaliação. Não deixe NENHUM fato de fora (idade, estado civil, filhos, fumo, vícios, saúde, medicação, cirurgia e com quem mora). ' + REGRA_EXPERIENCIA + ' Se o fato for cirurgia RECENTE (resposta Sim), use a palavra "recente". ' + REGRA_NEGACAO;
 
 export function montarEntradaIa(blocos: BlocoRelatorio[]): { blocos: { id: string; fatos: string[]; instrucoes?: string[] }[] } {
   return { blocos: blocos.map((b) => ({ id: b.id, fatos: b.fatos, ...(b.instrucoes && b.instrucoes.length > 0 ? { instrucoes: b.instrucoes } : {}) })) };
@@ -144,6 +144,9 @@ export function motivoReprovacao(bloco: BlocoRelatorio, texto: string): string |
   if (contarNegacoes(t) > contarNegacoes(f)) return "negacao_nova";
   const usoNosFatos = negacoesDeUso(f);
   if (negacoesDeUso(t).some((n) => !usoNosFatos.includes(n))) return "negacao_uso";
+  // A contagem não basta: com uma negação nos fatos, a IA poderia trocá-la por outra ("não fuma" virar "não possui vícios").
+  if (NEGA_FUMO.test(t) && !NEGA_FUMO.test(f)) return "negacao_fumo";
+  if (NEGA_VICIO.test(t) && !NEGA_VICIO.test(f)) return "negacao_vicio";
   // Saúde e medicação só aparecem no texto se estiverem nos fatos (a IA não afirma nem nega além deles).
   if (/\b(medicac\w*|remedios?)\b/.test(t) && !/\b(medicac\w*|remedios?)\b/.test(semAcento(fatos))) return "medicacao_inventada";
   if (/\bsaude\b/.test(t) && !/\bsaude\b/.test(semAcento(fatos))) return "saude_inventada";

@@ -224,7 +224,10 @@ const SUJEITO_MORA_COM = /^(?:(?:ele|ela|eu)\s+)?(?:(?:mora|moro)(?![\p{L}])\s*)
 const MORA_SEM_COM = /^(?:s[oó]|sozinh[oa]|em|no|na|nos|nas|num|numa)(?![\p{L}])/iu;
 
 const AFIRMA_FUMO = /\bfuma|\btabag|\bcigarr/;
-const NEGA_FUMO = /\b(nao|nem|sem|nenhum)\b[^.]{0,30}\b(vicios?|fuma\w*)/;
+// "não fuma" (pergunta 'fuma') e "não possui vícios" (pergunta 'vicios') são fatos DIFERENTES: um nunca vale pelo outro. Só palavras de ligação podem
+// ficar entre a negação e o assunto, para "não possui vícios e é fumante" não contar como negação do fumo.
+export const NEGA_FUMO = /\b(nao|nem|nunca|sem)\s+(?:(?:e|possui|tem|faz|o|um|uma|uso|de|do|habito|costume)\s+){0,4}(?:fum|cigarr|tabag)/;
+export const NEGA_VICIO = /\b(nao|nem|nunca|sem|nenhum)\s+(?:(?:possui|possuir|tem|ter|apresenta|ha|nenhum|tipo|de|outro|outros|qualquer|quaisquer)\s+){0,3}vicio/;
 const NEGA_FILHOS = /\b(sem|nem|nenhum|nao (tem|possui))\s+filh/;
 const NEGA_MEDICACAO = /\b(nao|nem|sem|nenhum\w*)\b[^.]{0,40}\b(medica|remedio)/;
 const NEGA_CIRURGIA = /\b(nao|nem|sem|nenhuma)\b[^.]{0,40}cirurgia|cirurgia[^.]{0,30}\bnao\b/;
@@ -236,8 +239,11 @@ const VERBO_DE_RELATO = /^(?:relatou|relata|disse|diz|informou|informa|contou|co
 // "Tem que operar" não é posse: fica como digitado.
 const VERBO_DE_POSSE = /^(?:possui|possuo|tem|tenho)(?![a-z0-9])(?!\s+que(?![a-z0-9]))[\s:,]*/;
 
-// `posse`: false quando sobrou outra frase ("O candidato relatou que sente dores" -> "sente dores"), que não cabe depois de "possui".
-function detalheDeSaude(texto: string): { detalhe: string; posse: boolean } {
+// "Vícios: jogos", "vício em jogos" -> "jogos": a frase do relatório já diz "possui vícios".
+const PALAVRA_VICIO = /^(?:(?:o|os|um|uns|algum|alguns)\s+)?vicios?(?![a-z0-9])(?:\s*[:\-–,]|\s+(?:em|de|com)(?![a-z0-9]))?\s*/;
+
+// Vale para saúde e vícios. `posse`: false quando sobrou outra frase ("O candidato relatou que sente dores" -> "sente dores"), que não cabe depois de "possui".
+function detalheSemRelato(texto: string): { detalhe: string; posse: boolean } {
   const digitado = semPontoFinal(texto);
   const semRelato = tirarPrefixos(tirarPrefixos(digitado, SUJEITO_DE_RELATO), VERBO_DE_RELATO);
   const semPosse = tirarPrefixos(semRelato, VERBO_DE_POSSE);
@@ -246,7 +252,7 @@ function detalheDeSaude(texto: string): { detalhe: string; posse: boolean } {
   return { detalhe, posse };
 }
 
-// Abertura: nome, idade, estado civil, filhos, vícios (só a pergunta "Fuma?"), saúde/medicação (a pergunta combinada antiga 'saude_medicacao', das
+// Abertura: nome, idade, estado civil, filhos, fumo (pergunta "Fuma?"), vícios (pergunta "Possui vícios?"), saúde/medicação (a pergunta combinada antiga 'saude_medicacao', das
 // entrevistas já feitas, OU as novas 'saude' e 'medicacao'), cirurgia e com quem mora.
 // Sem resposta (ou se for interna) o fato some: nunca se afirma "sem vícios" sem a resposta.
 function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatorio | null {
@@ -289,14 +295,26 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
   }
   const fuma = m.get("fuma");
   if (fuma && fuma.sim != null) {
-    const t = fuma.sim ? "é fumante" : "não possui vícios";
-    fatos.push(`Vícios: ${t}`);
+    const t = fuma.sim ? "é fumante" : "não fuma";
+    fatos.push(`Fumo: ${t}`);
     partes.push(t);
     exigir("fuma", { padrao: fuma.sim ? AFIRMA_FUMO : NEGA_FUMO });
   }
+  const vicios = m.get("vicios");
+  if (vicios && vicios.sim === true) {
+    const d = tirarPrefixos(detalheSemRelato(vicios.texto ?? "").detalhe, PALAVRA_VICIO);
+    const fato = d ? `Informou que possui vícios: ${d}.` : "Informou que possui vícios.";
+    fatos.push(fato);
+    frases.push(fato);
+    exigir("vicios", { padrao: /\bvici/, ...(d ? { trechos: d } : {}) });
+  } else if (vicios && vicios.sim === false) {
+    fatos.push("Não possui vícios.");
+    frases.push("Não possui vícios.");
+    exigir("vicios", { padrao: NEGA_VICIO });
+  }
   const saude = m.get("saude_medicacao");
   if (saude && saude.sim != null) {
-    const detalhe = saude.texto ? detalheDeSaude(saude.texto).detalhe : "";
+    const detalhe = saude.texto ? detalheSemRelato(saude.texto).detalhe : "";
     // Não: as duas negações são fato (a pessoa respondeu Não à pergunta combinada). Sim: o fato NÃO traz negação nenhuma e a IA só pode usar o detalhe.
     if (saude.sim === false) {
       fatos.push("Informou que não possui problemas de saúde e não faz uso de medicação controlada.");
@@ -319,7 +337,7 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
   // Perguntas novas, separadas. Saúde Não ou em branco: nada. Medicação Não: fato explícito (é a ÚNICA negação de medicação que a IA pode escrever).
   const saudeNova = m.get("saude");
   if (saudeNova && saudeNova.sim === true) {
-    const { detalhe: d, posse } = detalheDeSaude(saudeNova.texto ?? "");
+    const { detalhe: d, posse } = detalheSemRelato(saudeNova.texto ?? "");
     const frase = d ? `Informou que ${posse ? "possui " : ""}${d}.` : "Informou que possui problema de saúde.";
     fatos.push(frase);
     frases.push(frase);

@@ -414,7 +414,7 @@ const montar = (dados: Record<string, unknown>) => conferir(REL.montarRelatorio(
 const MODELO1_ESPERADO = [
   "COSTUREIRA",
   "",
-  "Driele Mota Barbosa, 35 anos, solteira, sem filhos, não possui vícios. Informou que não possui problemas de saúde e não faz uso de medicação controlada.",
+  "Driele Mota Barbosa, 35 anos, solteira, sem filhos, não fuma. Informou que não possui problemas de saúde e não faz uso de medicação controlada.",
   "Reside em Santa Bárbara d'Oeste no bairro Planalto do Sol.",
   "",
   "Trabalho sem registro (diária ou freelancer): realiza entregas pelo Mercado Livre.",
@@ -455,7 +455,7 @@ await ok("relatório (Modelo 1): o sistema monta o texto com os dados como digit
 const MODELO2_ESPERADO = [
   "TECELÃO",
   "",
-  "Rodrigo Ewalt Yek, 45 anos, divorciado, sem filhos, não possui vícios. Informou que não possui problemas de saúde e não faz uso de medicação controlada.",
+  "Rodrigo Ewalt Yek, 45 anos, divorciado, sem filhos, não fuma. Informou que não possui problemas de saúde e não faz uso de medicação controlada.",
   "Reside em Santa Bárbara d'Oeste – Conjunto Roberto Romano.",
   "",
   "Formação | Conhecimentos: Ensino médio completo pela E.E.P.S.G. Profª Luzia Baruque Kirche. Possui cursos de aperfeiçoamento em Tecelão Mata (Tavex Brasil), Prático de Controladoria, Prático de Gestão Empresarial e Negócios (FIESP e CIESP) e Informática Básica.",
@@ -498,7 +498,7 @@ await ok("relatório: abertura e frases soltas — fuma, idade, filhos, saúde, 
   const base = [R("idade", "texto", { texto: "28 anos" }), R("estado_civil", "texto", { texto: "CASADO" })];
   const fuma = montar({ nome: "Ana", respostas: [...base, R("fuma", "sim_nao", { sim: true })] });
   assert.ok(fuma.startsWith("Ana, 28 anos, casado, é fumante."), fuma);
-  assert.ok(montar({ nome: "Ana", respostas: [...base, R("fuma", "sim_nao", { sim: false })] }).includes("não possui vícios"));
+  assert.ok(montar({ nome: "Ana", respostas: [...base, R("fuma", "sim_nao", { sim: false })] }).includes("28 anos, casado, não fuma."));
   assert.ok(!/vício/.test(montar({ nome: "Ana", respostas: base })), "sem resposta de 'fuma', a frase some (nunca se afirma sem a resposta)");
   const bebeVisivel = montar({ nome: "Ana", respostas: [...base, R("bebe", "sim_nao_texto", { sim: true, texto: "todo dia" }, true), R("fuma", "sim_nao", { sim: false })] });
   assert.ok(!/bebe|bebid|todo dia|álcool/i.test(bebeVisivel), "bebe não entra em hipótese nenhuma");
@@ -744,7 +744,7 @@ await ok("IA: recebe os FATOS de cada parágrafo (nome incluído), um bloco por 
   assert.deepEqual(entrada.blocos.map((b: { id: string }) => b.id), ["abertura", "sem_registro_e_carteira", "exp_1", "exp_2"], "CNH e veículo são texto fixo: não vão à IA");
   const bloco = (bid: string) => entrada.blocos.find((b: { id: string }) => b.id === bid).fatos;
   assert.deepEqual(bloco("abertura"), [
-    "Nome: Fulano ZZTEST da Silva", "Idade: 28 anos", "Estado civil: casado", "Vícios: é fumante",
+    "Nome: Fulano ZZTEST da Silva", "Idade: 28 anos", "Estado civil: casado", "Fumo: é fumante",
     "Respondeu SIM à pergunta combinada sobre problema de saúde ou uso de medicação controlada. Detalhe informado: hipertensão.",
   ]);
   assert.deepEqual(entrada.blocos.find((b: { id: string }) => b.id === "abertura").instrucoes, [LIB_REL.INSTRUCAO_SAUDE_COMBINADA], "a pergunta combinada leva a instrução extra");
@@ -1822,7 +1822,7 @@ await ok("narração (Modelo 1): um texto natural, como a IA de verdade escrever
   const { blocos } = REL.montarBlocos(dados);
   assert.deepEqual(blocos.map((b: any) => b.id), ["abertura", "sem_registro_e_carteira", "exp_1", "exp_2", "exp_3"]);
   const natural: Record<string, string> = {
-    abertura: "Driele Mota Barbosa, 35 anos, solteira, sem filhos. Informou que não possui problemas de saúde, não faz uso de medicação controlada e não possui vícios.",
+    abertura: "Driele Mota Barbosa, 35 anos, solteira, sem filhos, não fuma. Informou que não possui problemas de saúde e não faz uso de medicação controlada.",
     sem_registro_e_carteira: "Relatou que realiza entregas pelo Mercado Livre, sem registro em carteira.",
     exp_1: "Trabalhou na empresa Fazzolin como Costureira, durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Era responsável pela operação de máquinas de costura reta e overloque na confecção e acabamento de peças, seguindo os padrões de qualidade e produtividade da linha.",
   };
@@ -2118,7 +2118,7 @@ await ok("saúde separada: a IA só pode negar medicação se o fato 'Não faz u
 });
 
 await ok("negação: o prompt e o aviso de reforço trazem a regra nova, palavra por palavra", () => {
-  const regra = "Nunca afirme que a pessoa NÃO faz, NÃO tem ou NÃO possui algo se os fatos não disserem isso explicitamente com a palavra 'não' ou 'sem'. Uma resposta 'Sim' a uma pergunta que junta duas coisas não diz nada sobre cada coisa separada: use apenas o detalhe informado, sem completar o que faltou.";
+  const regra = "Nunca afirme que a pessoa NÃO faz, NÃO tem ou NÃO possui algo se os fatos não disserem isso explicitamente com a palavra 'não' ou 'sem'. Uma resposta 'Sim' a uma pergunta que junta duas coisas não diz nada sobre cada coisa separada: use apenas o detalhe informado, sem completar o que faltou. 'Não fuma' e 'não possui vícios' são coisas diferentes: escreva cada uma SOMENTE se estiver nos fatos, e nunca troque uma pela outra.";
   assert.equal(RIA.REGRA_NEGACAO, regra);
   assert.ok(RIA.SISTEMA_NARRACAO.includes(regra));
   assert.ok(RIA.AVISO_REFORCO_NARRACAO.includes(regra));
@@ -2346,7 +2346,7 @@ await ok("completude: idade, estado civil, filhos, fumo, saúde, medicação e c
     R("saude", "sim_nao_texto", { sim: true, texto: "diabetis" }), R("medicacao", "sim_nao_texto", { sim: false }), R("cirurgia_recente", "sim_nao_texto", { sim: true, texto: "visicula" }),
   ];
   const partes = {
-    idade: "Ana, 30 anos,", estado_civil: "casado,", filhos: "2 filhos.", fuma: "Informou que não possui vícios.",
+    idade: "Ana, 30 anos,", estado_civil: "casado,", filhos: "2 filhos.", fuma: "Informou que não fuma.",
     saude: "Relatou que possui diabetes.", medicacao: "Não faz uso de medicação controlada.", cirurgia: "Contou que fez cirurgia recente de vesícula.",
   };
   const texto = (sem?: string) => Object.entries(partes).filter(([k]) => k !== sem).map(([, v]) => v).join(" ");
@@ -2424,6 +2424,76 @@ await ok("texto fixo: variações do detalhe de saúde (nova e combinada antiga)
   assert.equal(de("saude", "O candidato relatou que sente dores na coluna"), "Ana. Informou que sente dores na coluna.");
   assert.doesNotMatch(de("saude", "Dor que o candidato sente"), /candidat/i);
   assert.equal(de("saude", "Possui"), "Ana. Informou que possui problema de saúde.");
+});
+
+// ── "Possui vícios?" separada de "Fuma?" ──
+const abre = (respostas: any[]) => REL.montarBlocos({ nome: "Ana", cargoVaga: null, respostas, experiencias: [] }).blocos[0];
+const fumo = (sim: boolean) => R("fuma", "sim_nao", { sim });
+const vicio = (sim: boolean | null, texto: string | null = null, visivel = true) => R("vicios", "sim_nao_texto", { sim, texto }, visivel);
+
+await ok("vícios: texto fixo — 'é fumante' / 'não fuma' (nunca 'não possui vícios'); Sim com e sem detalhe; Não; sem resposta ou interna = nada", () => {
+  assert.equal(abre([fumo(true)]).fixo, "Ana, é fumante.");
+  assert.equal(abre([fumo(false)]).fixo, "Ana, não fuma.");
+  assert.equal(abre([fumo(false), vicio(true, "jogos de aposta")]).fixo, "Ana, não fuma. Informou que possui vícios: jogos de aposta.");
+  assert.equal(abre([vicio(true)]).fixo, "Ana. Informou que possui vícios.");
+  assert.equal(abre([fumo(true), vicio(false)]).fixo, "Ana, é fumante. Não possui vícios.");
+  assert.doesNotMatch(abre([fumo(false), vicio(null)]).fixo, /vício/);
+  assert.doesNotMatch(abre([fumo(false), vicio(true, "jogos", false)]).fixo, /vício|jogos/);
+  assert.equal(abre([vicio(false), R("saude", "sim_nao_texto", { sim: true, texto: "asma" })]).fixo, "Ana. Não possui vícios. Informou que possui asma.", "vícios vem antes da saúde, na ordem do roteiro");
+});
+
+await ok("vícios: o detalhe sai sem 'o candidato relatou que' e sem repetir 'possui vícios'; 'bebe' nunca aparece", () => {
+  for (const t of ["O candidato relatou que possui vício em jogos", "Tem vícios: jogos", "Possui vício de jogos.", "A candidata disse que tem jogos", "jogos"]) {
+    assert.equal(abre([vicio(true, t)]).fixo, "Ana. Informou que possui vícios: jogos.", t);
+  }
+  assert.equal(abre([vicio(true, "Possui vícios")]).fixo, "Ana. Informou que possui vícios.");
+  const com = abre([R("bebe", "sim_nao_texto", { sim: true, texto: "cerveja" }, true), fumo(false), vicio(false)]);
+  assert.doesNotMatch(JSON.stringify([com.fatos, com.fixo]), /cerveja|bebe/i);
+});
+
+await ok("vícios: negações só como fato do sistema — a IA que inventa ou troca 'não fuma' / 'não possui vícios' / 'não bebe' é recusada", () => {
+  const motivo = (rs: any[], t: string) => validar(abre(rs), t).join();
+  assert.equal(motivo([fumo(false)], "Ana não fuma."), "");
+  assert.equal(motivo([fumo(false)], "Ana não é fumante."), "");
+  assert.equal(motivo([vicio(false)], "Ana informou que não possui vícios."), "");
+  assert.equal(motivo([fumo(false), vicio(false)], "Ana não fuma. Informou que não possui vícios."), "");
+  assert.equal(motivo([fumo(true), vicio(false)], "Ana é fumante. Informou que não possui vícios e é fumante."), "", "'é fumante' junto da negação de vícios não é negar o fumo");
+  assert.equal(motivo([fumo(false)], "Ana não fuma e não possui vícios."), "negacao_nova");
+  assert.equal(motivo([fumo(false)], "Ana não possui vícios."), "negacao_vicio", "trocou o fato");
+  assert.equal(motivo([vicio(false)], "Ana não fuma."), "negacao_fumo", "trocou o fato");
+  assert.equal(motivo([fumo(true), vicio(false)], "Ana, é fumante, sem vícios, não fuma."), "negacao_nova");
+  assert.equal(motivo([fumo(false)], "Ana não bebe."), "bebida");
+  assert.equal(motivo([R("idade", "texto", { texto: "30" })], "Ana, 30 anos, sem vícios."), "negacao_nova");
+});
+
+await ok("vícios: completude — fumo e vícios omitidos reprovam (Sim com detalhe, Sim sem detalhe, Não)", () => {
+  const motivo = (rs: any[], t: string) => validar(abre(rs), t).join();
+  assert.equal(motivo([fumo(false), vicio(true, "jogos de aposta")], "Ana não fuma."), "omitiu_vicios");
+  assert.equal(motivo([vicio(true, "jogos de aposta")], "Ana informou que possui vícios."), "omitiu_vicios", "sumiu o detalhe");
+  assert.equal(motivo([vicio(true, "jogos de aposta")], "Ana contou ter vício em apostas."), "", "metade das palavras basta");
+  assert.equal(motivo([vicio(true)], "Ana."), "omitiu_vicios");
+  assert.equal(motivo([vicio(true)], "Ana relatou que tem vícios."), "");
+  assert.equal(motivo([vicio(false)], "Ana."), "omitiu_vicios");
+  assert.equal(motivo([fumo(false), vicio(false)], "Ana informou que não possui vícios."), "omitiu_fuma", "'não possui vícios' não vale por 'não fuma'");
+});
+
+await ok("vícios: a IA que omite o vício declarado cai no texto fixo; a instrução e o aviso de reforço citam vícios", () => {
+  const blocos = [abre([fumo(false), vicio(true, "jogos")])];
+  const { aprovados } = RIA.validarNarracoes(blocos, JSON.stringify({ abertura: "Ana não fuma." }));
+  const texto = REL.montarRelatorio({ nome: "Ana", cargoVaga: null, respostas: [fumo(false), vicio(true, "jogos")], experiencias: [], narrados: aprovados });
+  assert.equal(texto, "Ana, não fuma. Informou que possui vícios: jogos.");
+  assert.match(RIA.SISTEMA_NARRACAO, /Havendo fato sobre vícios/);
+  assert.match(RIA.AVISO_REFORCO_NARRACAO, /fumo, vícios/);
+  assert.match(RIA.REGRA_NEGACAO, /'Não fuma' e 'não possui vícios'/);
+});
+
+await ok("vícios: na tela a dica é 'Quais?' e o aviso do detalhe só aparece nessa pergunta, enquanto visível ao cliente; etiqueta 'Fumante' só vem de 'fuma'", () => {
+  const tela = readFileSync("src/components/EntrevistaCampos.tsx", "utf8");
+  assert.match(tela, /vicios: "Quais\?"/);
+  assert.match(tela, /r\.chave === "vicios" && r\.visivel_cliente && /);
+  assert.match(tela, /O detalhe aparece no relatório enviado ao cliente\./);
+  const base = { id: "x", entrevista_id: "e", pergunta_id: null, ordem: 1, pergunta_texto: "P?", tipo_resposta: "sim_nao_texto", visivel_cliente: true, resposta_texto: "cigarro" };
+  assert.equal(LIB.candidatoFumante([{ ...base, chave: "vicios", resposta_sim_nao: true }]), false);
 });
 
 console.log(`\n${n} verificações OK`);

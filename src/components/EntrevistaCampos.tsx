@@ -43,7 +43,11 @@ export function SeloVisibilidade({ visivel }: { visivel: boolean }) {
 const DICA_POR_CHAVE: Record<string, string> = {
   trabalho_sem_registro: "Detalhe: descreva com detalhes o que a pessoa contou que faz. Tópicos servem.",
   cursos: "Descreva com detalhes os cursos que a pessoa contou que fez. Tópicos servem.",
+  vicios: "Quais?",
 };
+
+// Pergunta cujo detalhe vai ao relatório como o analista digitou (só avisa enquanto ela for visível ao cliente).
+export const AVISO_DETALHE_NO_RELATORIO = "O detalhe aparece no relatório enviado ao cliente.";
 
 const campo: React.CSSProperties = { width: "100%", border: "1px solid #E5E7EB", borderRadius: 8, padding: "7px 10px", fontSize: 13, boxSizing: "border-box" };
 
@@ -136,6 +140,7 @@ export default function EntrevistaCampos({
                 style={campo}
               />
             )}
+            {r.chave === "vicios" && r.visivel_cliente && <div style={{ marginTop: 4, fontSize: 11, color: "#9CA3AF" }}>{AVISO_DETALHE_NO_RELATORIO}</div>}
           </div>
         );
       })}
