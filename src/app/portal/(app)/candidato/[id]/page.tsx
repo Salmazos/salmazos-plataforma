@@ -6,8 +6,6 @@ import MatchScoreBadge from "@/components/MatchScoreBadge";
 import { BotaoCurriculo } from "@/components/BotaoCurriculo";
 import { dataEntrevistaParaCliente } from "@/lib/horaEntrevista";
 import { carregarEntrevistaParaCliente } from "@/lib/entrevistaPortal";
-import { CAMPOS_EXPERIENCIA, ROTULO_CAMPO_EXPERIENCIA } from "@/lib/entrevistaEstruturada";
-import { formatarData } from "@/lib/entrevistaPeriodo";
 import type { MatchDetalhes } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -131,8 +129,8 @@ export default async function PortalCandidatoPage({ params }: Props) {
     }
   }
 
-  // Entrevista estruturada: só a da CANDIDATURA deste cliente (cvId = candidato + vaga do encaminhamento), só as respostas marcadas como
-  // visíveis ao cliente e o resumo gerado só com elas. Sem cvId ou sem entrevista finalizada, a seção não aparece.
+  // Entrevista estruturada: só a da CANDIDATURA deste cliente (cvId = candidato + vaga do encaminhamento), SÓ o relatório (nenhuma
+  // pergunta, resposta ou experiência). Sem cvId, sem entrevista finalizada ou sem relatório, a seção não aparece.
   const entrevista = cvId
     ? await carregarEntrevistaParaCliente(service, { candidatoVagaId: cvId, clienteId: clienteUsuario.cliente_id })
     : null;
@@ -250,48 +248,12 @@ export default async function PortalCandidatoPage({ params }: Props) {
                   Fumante
                 </span>
               )}
-              {entrevista.resumo && (
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: "#f3f0ff", color: "#6b46c1" }}>
-                  Gerado com apoio de IA
-                </span>
-              )}
+              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: "#f3f0ff", color: "#6b46c1" }}>
+                Gerado com apoio de IA
+              </span>
             </div>
           </div>
-          {entrevista.resumo && (
-            <div className="mb-4">
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Relatório da entrevista</p>
-              <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">{entrevista.resumo}</p>
-            </div>
-          )}
-          {entrevista.respostas.length > 0 && (
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-              {entrevista.respostas.map((r) => (
-                <InfoItem key={r.pergunta} label={r.pergunta} value={r.resposta} />
-              ))}
-            </dl>
-          )}
-          {entrevista.experiencias.length > 0 && (
-            <div className="mt-5">
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Experiências profissionais</p>
-              <div className="grid grid-cols-1 gap-3">
-                {entrevista.experiencias.map((x, i) => (
-                  <div key={i} className="rounded-xl border border-gray-100 bg-gray-50 p-4">
-                    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-                      {CAMPOS_EXPERIENCIA.filter((c) => x[c] != null).map((c) => (
-                        <InfoItem key={c} label={ROTULO_CAMPO_EXPERIENCIA[c]} value={x[c] as string} />
-                      ))}
-                      {x.inicio && (
-                        <InfoItem
-                          label={ROTULO_CAMPO_EXPERIENCIA.periodo}
-                          value={`${formatarData(x.inicio, x.inicio_so_mes, x.inicio_so_ano)} a ${x.fim ? formatarData(x.fim, x.fim_so_mes, x.fim_so_ano) : "até o momento"}`}
-                        />
-                      )}
-                    </dl>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">{entrevista.resumo}</p>
         </div>
       )}
 

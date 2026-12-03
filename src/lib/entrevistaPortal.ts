@@ -1,31 +1,20 @@
 import { createServiceClient } from "@/lib/supabase/server";
-import { COLUNAS_EXPERIENCIA } from "@/lib/entrevistaDados";
-import {
-  candidatoFumante,
-  experienciasVisiveisAoCliente,
-  filtrarVisiveisAoCliente,
-  formatarResposta,
-  ordenarRespostas,
-  respostaPreenchida,
-  type ExperienciaEntrevista,
-  type ExperienciaParaCliente,
-  type RespostaEntrevista,
-} from "@/lib/entrevistaEstruturada";
 
 type ServiceClient = ReturnType<typeof createServiceClient>;
 
+// O cliente vê SOMENTE o relatório (texto do resumo) e duas etiquetas. Nenhuma pergunta, resposta ou experiência sai daqui: decisão do negócio.
 export interface EntrevistaParaCliente {
   finalizada_em: string | null;
-  resumo: string | null;
+  resumo: string;
   fumante: boolean;
-  respostas: { pergunta: string; resposta: string }[];
-  experiencias: ExperienciaParaCliente[];
 }
 
 // ÚNICO caminho do portal até a entrevista. Alcance: SÓ a candidatura (candidatos_vagas) do cliente logado, e dela a entrevista FINALIZADA
-// mais recente; entrevista de outra vaga do mesmo candidato nunca aparece. O filtro de visibilidade é na própria consulta (.eq) E de novo em
-// código: a resposta interna (ex.: "Bebe?") nunca é lida aqui, então não há como vazar por esquecimento na tela.
-// "Não bateu ou ambíguo = não mostra": sem candidatura, vaga de outro cliente ou vaga SEM cliente cadastrado, devolve null (a seção não aparece).
+// mais recente; entrevista de outra vaga do mesmo candidato nunca aparece.
+// "Não bateu ou ambíguo = não mostra": sem candidatura, vaga de outro cliente, vaga SEM cliente cadastrado ou entrevista sem relatório, devolve null
+// (a seção não aparece; respostas soltas nunca entram no lugar do relatório).
+// A etiqueta "Fumante" precisa de UMA resposta ("fuma"), lida aqui só se for visível ao cliente e devolvida como boolean; a pergunta interna
+// ("Bebe?") nunca é lida.
 export async function carregarEntrevistaParaCliente(
   svc: ServiceClient,
   alvo: { candidatoVagaId: string | null | undefined; clienteId: string }
@@ -51,28 +40,16 @@ export async function carregarEntrevistaParaCliente(
     .limit(1)
     .maybeSingle();
   if (!entrevista) return null;
+  const resumo = ((entrevista as { resumo_ia: string | null }).resumo_ia ?? "").trim();
+  if (!resumo) return null;
 
-  const { data } = await svc
+  const { data: fuma } = await svc
     .from("entrevista_respostas")
-    .select("id, entrevista_id, pergunta_id, ordem, chave, pergunta_texto, tipo_resposta, visivel_cliente, resposta_sim_nao, resposta_texto")
+    .select("chave, visivel_cliente, resposta_sim_nao")
     .eq("entrevista_id", (entrevista as { id: string }).id)
+    .eq("chave", "fuma")
     .eq("visivel_cliente", true);
-  const visiveis = filtrarVisiveisAoCliente((data ?? []) as RespostaEntrevista[]);
+  const fumante = ((fuma ?? []) as { visivel_cliente: boolean; resposta_sim_nao: boolean | null }[]).some((r) => r.visivel_cliente === true && r.resposta_sim_nao === true);
 
-  // Experiências: só pelo mapa de visibilidade por campo (entrevistaEstruturada.ts); linha em branco e campo escondido nunca saem daqui.
-  const { data: exps } = await svc
-    .from("entrevista_experiencias")
-    .select(COLUNAS_EXPERIENCIA)
-    .eq("entrevista_id", (entrevista as { id: string }).id)
-    .order("ordem", { ascending: true });
-
-  return {
-    finalizada_em: (entrevista as { finalizada_em: string | null }).finalizada_em,
-    resumo: (entrevista as { resumo_ia: string | null }).resumo_ia ?? null,
-    fumante: candidatoFumante(visiveis),
-    respostas: ordenarRespostas(visiveis)
-      .filter(respostaPreenchida)
-      .map((r) => ({ pergunta: r.pergunta_texto, resposta: formatarResposta(r) })),
-    experiencias: experienciasVisiveisAoCliente((exps ?? []) as ExperienciaEntrevista[]),
-  };
+  return { finalizada_em: (entrevista as { finalizada_em: string | null }).finalizada_em, resumo, fumante };
 }

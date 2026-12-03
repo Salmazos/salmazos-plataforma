@@ -1088,23 +1088,41 @@ function entrevistaPronta(db: any, cvId: string, resumo: string, idade: string, 
   return eid;
 }
 
-await ok("portal: o cliente vê as respostas e o relatório das perguntas VISÍVEIS (inclusive saúde e fumante) e NUNCA 'Bebe?'", async () => {
+await ok("portal: o cliente vê SOMENTE o relatório e as etiquetas: nenhuma pergunta, resposta ou experiência é devolvida; 'Bebe?' nunca", async () => {
   const db = cenario();
   const id = await entrevistaPreenchida(db);
   respostaIa = () => new Error("IA fora do ar");
   await comLogs(async () => { await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } }); });
   const e = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
   assert.ok(e);
-  assert.equal(e.fumante, true);
+  assert.equal(e.fumante, true, "a etiqueta 'Fumante' continua vindo (boolean calculado no servidor)");
   assert.equal(e.resumo, "OPERADOR A\n\nFulano ZZTEST da Silva, 28 anos, casado, é fumante. Informou problema de saúde ou uso de medicação controlada: hipertensão.\n\nPossui CNH categoria B.");
-  const perguntas = e.respostas.map((r: any) => r.pergunta);
-  assert.ok(!perguntas.some((p: string) => /bebe/i.test(p)), "pergunta interna fora");
-  assert.ok(!JSON.stringify(e).includes("socialmente"), "resposta interna fora");
-  assert.ok(perguntas.includes("Fuma?"));
-  assert.deepEqual(e.respostas.find((r: any) => /saúde/.test(r.pergunta)), { pergunta: "Possui algum problema de saúde? Faz uso de medicação controlada?", resposta: "Sim — hipertensão" });
-  assert.deepEqual(e.respostas.find((r: any) => r.pergunta === "Idade"), { pergunta: "Idade", resposta: "28" });
-  assert.ok(!perguntas.includes("Possui filhos?"), "sem resposta não aparece");
-  assert.equal(Object.keys(e).sort().join(), "experiencias,finalizada_em,fumante,respostas,resumo", "nada além do necessário (sem ids, sem quem entrevistou)");
+  assert.equal(Object.keys(e).sort().join(), "finalizada_em,fumante,resumo", "só relatório, data e etiqueta (sem respostas, sem experiências, sem ids)");
+  assert.ok(!("respostas" in e) && !("experiencias" in e));
+  const tudo = JSON.stringify(e);
+  for (const proibido of ["Fuma?", "Idade", "Possui algum problema de saúde?", "Sim —", "Metalúrgica Acme", "Transportadora Beta", "Operava prensa", "Carga e descarga", "R$ 2.100", "Fim do contrato", "Mudou de cidade", "socialmente", "Bebe", "bebe", "pergunta", "resposta"]) assert.ok(!tudo.includes(proibido), `o portal não devolve: ${proibido}`);
+});
+
+await ok("portal: etiqueta 'Fumante' só quando a resposta 'fuma' é Sim E visível ao cliente; 'Não', sem resposta ou interna = sem etiqueta; entrevista sem relatório = null (nunca respostas soltas)", async () => {
+  const db = cenarioPortal();
+  entrevistaPronta(db, CV1, "RELATORIO A", "28", "2026-10-01T10:00:00.000Z");
+  const eid = db.tabelas.entrevistas_candidato.find((x: any) => x.candidato_vaga_id === CV1).id;
+  const fuma = (sim: boolean | null, visivel: boolean) => db.tabelas.entrevista_respostas.push({ id: `ffffffff-0000-4000-8000-${String(800 + db.tabelas.entrevista_respostas.length).padStart(12, "0")}`, entrevista_id: eid, pergunta_id: null, ordem: 1, chave: "fuma", pergunta_texto: "Fuma?", tipo_resposta: "sim_nao", visivel_cliente: visivel, resposta_sim_nao: sim, resposta_texto: null });
+  const svc = createServiceClient();
+  const alvo = { candidatoVagaId: CV1, clienteId: "C1" };
+  assert.equal((await PORTAL.carregarEntrevistaParaCliente(svc, alvo)).fumante, false, "sem resposta");
+  fuma(true, false);
+  assert.equal((await PORTAL.carregarEntrevistaParaCliente(svc, alvo)).fumante, false, "Sim, mas interna: nunca");
+  db.tabelas.entrevista_respostas.pop();
+  fuma(false, true);
+  assert.equal((await PORTAL.carregarEntrevistaParaCliente(svc, alvo)).fumante, false, "Não");
+  db.tabelas.entrevista_respostas.pop();
+  fuma(true, true);
+  assert.equal((await PORTAL.carregarEntrevistaParaCliente(svc, alvo)).fumante, true, "Sim e visível");
+  for (const vazio of [null, "", "   \n "]) {
+    db.tabelas.entrevistas_candidato.find((x: any) => x.id === eid).resumo_ia = vazio;
+    assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, alvo), null, `relatório vazio (${JSON.stringify(vazio)}): a seção não aparece`);
+  }
 });
 
 await ok("portal (alcance): só a entrevista da CANDIDATURA pedida; a de outra vaga do mesmo candidato nunca aparece", async () => {
@@ -1114,7 +1132,7 @@ await ok("portal (alcance): só a entrevista da CANDIDATURA pedida; a de outra v
   const svc = createServiceClient();
   const e1 = await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV1, clienteId: "C1" });
   assert.equal(e1.resumo, "RESUMO DA VAGA 1", "a mais nova do candidato (outra vaga) NÃO vale");
-  assert.deepEqual(e1.respostas, [{ pergunta: "Idade", resposta: "28" }]);
+  assert.equal("respostas" in e1, false, "só o relatório");
   const e2 = await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV2, clienteId: "C2" });
   assert.equal(e2.resumo, "RESUMO DA OUTRA VAGA", "cada cliente vê a da própria candidatura");
   assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV3, clienteId: "C1" }), null, "candidatura sem entrevista: a seção não aparece");
@@ -1144,7 +1162,6 @@ await ok("portal (alcance): em andamento não aparece; na MESMA candidatura vale
   entrevistaPronta(db, CV1, "NOVA ENTREVISTA DA MESMA CANDIDATURA", "40", "2026-10-05T10:00:00.000Z");
   const e = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
   assert.equal(e.resumo, "NOVA ENTREVISTA DA MESMA CANDIDATURA");
-  assert.deepEqual(e.respostas.find((r: any) => r.pergunta === "Idade"), { pergunta: "Idade", resposta: "40" });
 });
 
 await ok("portal (página): identifica a candidatura pelo encaminhamento do cliente logado; sem vaga, vaga de outro cliente, sem cliente ou sem entrevista = seção ausente", async () => {
@@ -1162,11 +1179,12 @@ await ok("portal (página): identifica a candidatura pelo encaminhamento do clie
   const ok1 = await pagina(E_OK);
   assert.ok(ok1.includes("Entrevista com a Salmazos"));
   assert.ok(ok1.includes("NARRADO Nome: Fulano ZZTEST da Silva. Idade: 28 anos"));
-  assert.ok(ok1.includes("Relatório da entrevista") && ok1.includes("Gerado com apoio de IA"));
+  assert.ok(ok1.includes("Gerado com apoio de IA"));
   assert.ok(ok1.includes("Fumante"));
   assert.ok(!ok1.includes("RESUMO DA OUTRA VAGA") && !ok1.includes("RESUMO DE VAGA SEM CLIENTE"), "nada de outra candidatura");
   assert.ok(!/bebe/i.test(ok1) && !ok1.includes("socialmente"), "interna nunca chega à tela");
-  assert.ok(ok1.includes("hipertensão"), "saúde é visível ao cliente por decisão do negócio");
+  assert.ok(ok1.includes("hipertensão"), "o relatório traz a saúde (visível ao cliente por decisão do negócio)");
+  for (const sumiu of ["Experiências profissionais", "Possui algum problema de saúde?", "Fuma?", "Metalúrgica Acme", "Transportadora Beta", "Remuneração", "Motivo da saída", "Relatório da entrevista"]) assert.ok(!ok1.includes(sumiu), `a tela do cliente não mostra mais: ${sumiu}`);
 
   for (const [nome, e] of [["sem entrevista", E_SEM_ENTREVISTA], ["encaminhamento sem vaga", E_SEM_VAGA], ["vaga de outro cliente", E_OUTRO_CLIENTE], ["vaga sem cliente", E_VAGA_SEM_CLIENTE]] as const) {
     const texto = await pagina(e);
@@ -1182,7 +1200,9 @@ await ok("portal: a página passa cvId + cliente logado ao carregador (nenhuma c
   assert.ok(!/entrevista_respostas|entrevistas_candidato|visivel_cliente/.test(pagina), "a página não toca nas tabelas nem no marcador");
   const lib = readFileSync("src/lib/entrevistaPortal.ts", "utf8");
   assert.match(lib, /\.eq\("visivel_cliente", true\)/);
-  assert.match(lib, /filtrarVisiveisAoCliente\(/);
+  assert.ok(!/entrevista_experiencias|pergunta_texto|resposta_texto|formatarResposta|experienciasVisiveisAoCliente/.test(lib.replace(/\/\/.*$/gm, "")), "a lib não lê nem devolve perguntas, textos de resposta ou experiências");
+  assert.match(lib, /\.eq\("chave", "fuma"\)/);
+  assert.ok(!/CAMPOS_EXPERIENCIA|ROTULO_CAMPO_EXPERIENCIA|entrevista\.respostas|entrevista\.experiencias/.test(pagina), "a página não desenha mais respostas nem experiências");
   assert.match(lib, /\.eq\("candidato_vaga_id", alvo\.candidatoVagaId\)/);
   assert.match(lib, /vagas!candidatos_vagas_vaga_id_fkey\(cliente_id\)/);
   assert.match(lib, /clienteDaVaga !== alvo\.clienteId/);
@@ -1493,7 +1513,7 @@ await ok("período só com o ano nas rotas: grava 1º de janeiro + *_so_ano (nun
   assert.ok(!/Tempo na empresa/.test(relatorio), "só com o ano não há tempo na empresa");
 
   const portal = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
-  assert.deepEqual(portal.experiencias[0], { empresa: "E", cargo: "C", remuneracao: null, atividades: null, motivo_saida: null, inicio: "1998-01-01", inicio_so_mes: false, inicio_so_ano: true, fim: "2022-01-01", fim_so_mes: false, fim_so_ano: true });
+  assert.equal("experiencias" in portal, false, "o cliente não recebe experiências, só o relatório");
   const analista = (await chamar(ENTREVISTA.GET, { params: { id } })).corpo.data.experiencias[0];
   assert.deepEqual([analista.inicio, analista.inicio_so_ano, analista.fim, analista.fim_so_ano], ["1998-01-01", true, "2022-01-01", true]);
 
@@ -1507,7 +1527,7 @@ await ok("período só com o ano nas rotas: grava 1º de janeiro + *_so_ano (nun
   assert.ok(nuncaJuntas());
 });
 
-await ok("período só com o ano: o ano aparece como '1998' na tela (campo de edição, leitura do perfil e portal); placeholder novo; servidor usa a mensagem única", () => {
+await ok("período só com o ano: o ano aparece como '1998' na tela (campo de edição e leitura do perfil; o portal mostra só o relatório); placeholder novo; servidor usa a mensagem única", () => {
   const ler = (p: string) => readFileSync(p, "utf8");
   const campos = ler("src/components/EntrevistaCampos.tsx");
   assert.match(campos, /formatarData\(x\.inicio, x\.inicio_so_mes, x\.inicio_so_ano\)/);
@@ -1516,7 +1536,7 @@ await ok("período só com o ano: o ano aparece como '1998' na tela (campo de ed
   assert.match(exp, /Início: dd\/mm\/aaaa, mm\/aaaa ou aaaa/);
   assert.match(exp, /Fim: dd\/mm\/aaaa, mm\/aaaa ou aaaa \(vazio = até o momento\)/);
   assert.match(exp, /x\.inicio_so_ano/);
-  assert.match(ler("src/app/portal/(app)/candidato/[id]/page.tsx"), /x\.inicio_so_ano/);
+  assert.ok(!/x\.inicio_so_ano/.test(ler("src/app/portal/(app)/candidato/[id]/page.tsx")), "o portal não desenha mais cartões de experiência");
   assert.match(ler("src/app/api/entrevistas/[id]/route.ts"), /MENSAGEM_PERIODO_INVALIDO/);
   assert.match(ler("src/lib/entrevistaDados.ts"), /inicio_so_ano, fim, fim_so_mes, fim_so_ano/);
   assert.ok(!/Use dd\/mm\/aaaa ou mm\/aaaa/.test(ler("src/app/api/entrevistas/[id]/route.ts")), "a mensagem antiga saiu");
@@ -1553,7 +1573,7 @@ await ok("experiências visibilidade: mapa ÚNICO (com 'periodo'), todos TRUE; c
     const portal = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
     const texto = JSON.stringify(portal);
     assert.ok(!texto.includes("R$") && !texto.includes("Fim do contrato") && !texto.includes("Mudou de cidade") && !texto.includes("Operava prensa") && !texto.includes("2022"), "portal sem os campos escondidos");
-    assert.deepEqual(portal.experiencias[0], { empresa: EXP1.empresa, cargo: EXP1.cargo, remuneracao: null, atividades: null, motivo_saida: null, inicio: null, inicio_so_mes: false, inicio_so_ano: false, fim: null, fim_so_mes: false, fim_so_ano: false });
+    assert.equal("experiencias" in portal, false, "o cliente não recebe experiências, só o relatório");
     // O analista continua vendo tudo (é o dado dele).
     const analista = (await chamar(ENTREVISTA.GET, { params: { id } })).corpo.data.experiencias[0];
     assert.equal(analista.remuneracao, "R$ 2.100");
@@ -1564,7 +1584,7 @@ await ok("experiências visibilidade: mapa ÚNICO (com 'periodo'), todos TRUE; c
   assert.ok(Object.values(LIB.VISIBILIDADE_CAMPO_EXPERIENCIA).every((v: unknown) => v === true), "mapa restaurado");
 });
 
-await ok("experiências portal: o cliente vê os cartões (todos os campos) só da candidatura certa; linha em branco e experiência de outra candidatura nunca aparecem", async () => {
+await ok("experiências portal: o cliente NÃO recebe cartões de experiência (só o relatório); experiência de outra candidatura nunca aparece", async () => {
   const db = cenarioPortal();
   const { id } = await entrevistaComExperiencias(db);
   await addExp(id); // em branco: descartada ao finalizar
@@ -1573,26 +1593,23 @@ await ok("experiências portal: o cliente vê os cartões (todos os campos) só 
   db.tabelas.entrevista_experiencias.push({ id: "ffffffff-0000-4000-8000-0000000000bb", entrevista_id: outra, ordem: 1, empresa: "EMPRESA DE OUTRA VAGA", cargo: "Cargo X", remuneracao: null, atividades: null, motivo_saida: null });
   const svc = createServiceClient();
   const e1 = await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV1, clienteId: "C1" });
-  assert.deepEqual(e1.experiencias, [
-    { empresa: EXP1.empresa, cargo: EXP1.cargo, remuneracao: EXP1.remuneracao, atividades: EXP1.atividades, motivo_saida: EXP1.motivo_saida, inicio: "2022-03-14", inicio_so_mes: false, inicio_so_ano: false, fim: "2025-07-18", fim_so_mes: false, fim_so_ano: false },
-    { empresa: EXP2.empresa, cargo: EXP2.cargo, remuneracao: EXP2.remuneracao, atividades: EXP2.atividades, motivo_saida: EXP2.motivo_saida, inicio: "2021-01-01", inicio_so_mes: true, inicio_so_ano: false, fim: "2021-06-01", fim_so_mes: true, fim_so_ano: false },
-  ]);
+  assert.equal(Object.keys(e1).sort().join(), "finalizada_em,fumante,resumo", "só relatório, data e etiqueta");
+  assert.ok(!("experiencias" in e1) && !("respostas" in e1));
   assert.ok(!JSON.stringify(e1).includes("OUTRA VAGA"));
   assert.equal(await PORTAL.carregarEntrevistaParaCliente(svc, { candidatoVagaId: CV2, clienteId: "C1" }), null, "vaga de outro cliente");
-  assert.ok(!Object.keys(e1.experiencias[0]).includes("id"), "sem ids");
 
   const enc = { id: "99999999-0000-4000-8000-000000000001", cliente_id: "C1", candidato_id: CAND, vaga_id: V1, status: "aguardando" };
   db.tabelas.encaminhamentos = [enc];
   logarPortal(db, "cli");
   const pagina = JSON.stringify(serializar(await Pagina({ params: Promise.resolve({ id: enc.id }) })));
-  assert.ok(pagina.includes("Experiências profissionais"));
-  assert.ok(pagina.includes("Metalúrgica Acme") && pagina.includes("Operador de máquinas") && pagina.includes("Fim do contrato de experiência") && pagina.includes("Transportadora Beta"));
-  assert.ok(pagina.includes("14/03/2022") && pagina.includes("18/07/2025") && pagina.includes("01/2021") && pagina.includes("06/2021"), "o período aparece no cartão");
+  assert.ok(pagina.includes("Entrevista com a Salmazos") && pagina.includes("Gerado com apoio de IA"));
+  assert.ok(!pagina.includes("Experiências profissionais"), "os cartões de experiência não existem mais na tela do cliente");
+  assert.ok(pagina.includes(e1.resumo.split("\n")[0]), "o relatório aparece");
   assert.ok(!pagina.includes("OUTRA VAGA"));
   assert.ok(!/bebe/i.test(pagina) && !pagina.includes("socialmente"));
 });
 
-await ok("experiências portal: entrevista sem experiências não desenha o bloco; em andamento nada aparece", async () => {
+await ok("experiências portal: em andamento nada aparece; entrevista sem experiências continua devolvendo só o relatório", async () => {
   const db = cenario();
   const { id } = await entrevistaComExperiencias(db);
   assert.equal(await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI), null, "em andamento");
@@ -1600,7 +1617,7 @@ await ok("experiências portal: entrevista sem experiências não desenha o bloc
   const id2 = await entrevistaPreenchida(db2);
   await chamar(FINALIZAR.POST, { metodo: "POST", params: { id: id2 } });
   const e = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
-  assert.deepEqual(e.experiencias, []);
+  assert.equal(Object.keys(e).sort().join(), "finalizada_em,fumante,resumo");
   void id;
 });
 
@@ -1722,13 +1739,13 @@ await ok("experiências fonte: cada rota nova tem o gate; mapa de visibilidade d
   const definicoes = arquivos.filter((p) => /VISIBILIDADE_CAMPO_EXPERIENCIA\s*:\s*Record/.test(ler(p)));
   assert.deepEqual(definicoes, ["src/lib/entrevistaEstruturada.ts"]);
   assert.ok(!/VISIBILIDADE_CAMPO_EXPERIENCIA/.test(ler("src/lib/entrevistaPortal.ts")) && !/VISIBILIDADE_CAMPO_EXPERIENCIA/.test(ler("src/lib/entrevistaResumo.ts")), "portal e IA passam pelas funções, não pelo mapa cru");
-  assert.match(ler("src/lib/entrevistaPortal.ts"), /experienciasVisiveisAoCliente\(/);
+  assert.ok(!/entrevista_experiencias|experienciasVisiveisAoCliente/.test(ler("src/lib/entrevistaPortal.ts")), "o portal não lê experiências: só o relatório");
   assert.match(ler("src/lib/entrevistaResumo.ts"), /experienciasVisiveisComId\(/);
   assert.match(ler("src/lib/entrevistaDados.ts"), /entrevista_experiencias/);
   assert.match(ler("src/components/ModalEntrevistaEstruturada.tsx"), /EntrevistaExperiencias/);
   assert.match(ler("src/components/EntrevistaPerfil.tsx"), /EntrevistaExperiencias/);
   assert.match(ler("src/components/EntrevistaPerfil.tsx"), /ExperienciasLeitura/);
-  assert.match(ler("src/app/portal/(app)/candidato/[id]/page.tsx"), /entrevista\.experiencias/);
+  assert.ok(!/entrevista\.experiencias/.test(ler("src/app/portal/(app)/candidato/[id]/page.tsx")), "a página do portal não desenha experiências");
   assert.ok(!/entrevista_experiencias/.test(ler("src/app/portal/(app)/candidato/[id]/page.tsx")), "a página do portal não consulta a tabela");
   assert.match(ler("src/components/EntrevistaExperiencias.tsx"), /window\.confirm/);
   assert.match(ler("src/components/EntrevistaExperiencias.tsx"), /\+ Adicionar experiência/);
@@ -1754,7 +1771,8 @@ await ok("fonte da tela: dica discreta do período, botão Copiar relatório, te
   assert.match(ler("src/components/EntrevistaPerfil.tsx"), /Gerar relatório/);
   const portal = ler("src/app/portal/(app)/candidato/[id]/page.tsx");
   assert.match(portal, /whitespace-pre-line/);
-  assert.match(portal, /Relatório da entrevista/);
+  assert.match(portal, /Entrevista com a Salmazos/);
+  assert.ok(!/Relatório da entrevista/.test(portal), "o portal mostra só o título, as etiquetas e o relatório (a seção 'Experiências profissionais' que resta na página é a do cadastro do candidato)");
   assert.ok(!/Resumo gerado por IA/.test(portal));
   const lib = ler("src/lib/entrevistaEstruturada.ts");
   assert.ok(!/SISTEMA_RESUMO|garantirFumanteNoResumo|AVISO_REFORCO_RESUMO|Candidato fumante/.test(lib), "o resumo livre da IA e a regra 'Candidato fumante' saíram");
