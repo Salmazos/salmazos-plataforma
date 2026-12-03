@@ -22,11 +22,12 @@ export async function GET() {
   // indicar candidato "pra registro" nela.
   const { data: vagas, error } = await service
     .from("vagas")
-    .select("id, titulo, tipo_servico, cidade, estado")
+    .select("id, titulo, tipo_servico, cidade, estado, created_at, num_posicoes")
     .eq("cliente_id", cu.cliente_id)
     .eq("status", "aberta")
     .neq("tipo_servico", "avaliacao_psicologica")
-    .order("titulo", { ascending: true });
+    .order("titulo", { ascending: true })
+    .order("created_at", { ascending: true });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

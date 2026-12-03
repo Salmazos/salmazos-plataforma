@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import IndicacaoSemVagaAcoes from "./IndicacaoSemVagaAcoes";
+import { etiquetaVaga, mensagemVagaNaoAberta, vagaNaoAberta } from "@/lib/vagaEtiqueta";
 import { ROTULO_TIPO_SERVICO, estadoIndicacaoAnalista, type IndicacaoParaTela } from "@/lib/indicacaoSemVaga";
 
 // Peças da tela do analista (ModalIndicacoesCandidato) que dependem de a indicação ter vaga ou não, em componentes sem busca de dados nem estado
@@ -32,8 +34,18 @@ interface TopoProps {
 export function CartaoIndicacaoTopo({ item, onAtualizadoSemVaga }: TopoProps) {
   const e = estadoIndicacaoAnalista(item);
   const tipo = e.tipoServico ? TIPO_LABEL[e.tipoServico] ?? { label: e.tipoServico, bg: "#6B7280", color: "#fff" } : null;
+  const hrefVaga = item.vaga_id ? `/painel/vagas/${item.vaga_id}` : null;
+  // Só em indicação pendente: numa já decidida a vaga costuma estar fechada pela própria contratação.
+  const avisarVaga = e.pendente && !e.semVaga && vagaNaoAberta(item.vagas);
   return (
     <>
+      {avisarVaga && (
+        <div role="alert" className="bg-red-50 border border-red-300 rounded-lg px-3 py-2 text-xs text-red-800 space-y-2">
+          <p className="font-semibold">{mensagemVagaNaoAberta(item.vagas!)}</p>
+          {hrefVaga && <Link href={hrefVaga} className="inline-block font-semibold text-white bg-red-600 rounded-lg px-3 py-1.5 hover:bg-red-700">Abrir vaga</Link>}
+        </div>
+      )}
+
       <div className="flex items-center gap-2 flex-wrap">
         <span className="font-bold text-gray-900 text-sm">{item.candidato_nome}</span>
         <span className="text-gray-300">—</span>
@@ -57,6 +69,13 @@ export function CartaoIndicacaoTopo({ item, onAtualizadoSemVaga }: TopoProps) {
           <>indicou pra vaga <span className="font-medium text-gray-700">{item.vagas?.titulo ?? "—"}</span></>
         )}
       </div>
+
+      {!e.semVaga && item.vagas && (
+        <div className="flex items-center gap-2 flex-wrap text-xs">
+          <span className="bg-gray-100 text-gray-700 rounded-md px-2 py-0.5">{etiquetaVaga(item.vagas)}</span>
+          {hrefVaga && <Link href={hrefVaga} className="text-blue-600 font-semibold underline underline-offset-2">Abrir vaga</Link>}
+        </div>
+      )}
 
       {e.mostrarAcoesSemVaga && <IndicacaoSemVagaAcoes item={item} onAtualizado={onAtualizadoSemVaga} />}
     </>

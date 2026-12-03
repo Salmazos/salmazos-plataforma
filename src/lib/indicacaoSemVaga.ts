@@ -132,7 +132,7 @@ export interface IndicacaoParaTela {
   vaga_id?: string | null;
   tipo_servico?: string | null;
   sem_vaga_origem?: boolean;
-  vagas?: { titulo: string; tipo_servico: string } | null;
+  vagas?: { titulo: string; tipo_servico: string; created_at?: string | null; num_posicoes?: number | null; status?: string | null } | null;
 }
 
 export function estadoIndicacaoAnalista(it: IndicacaoParaTela) {

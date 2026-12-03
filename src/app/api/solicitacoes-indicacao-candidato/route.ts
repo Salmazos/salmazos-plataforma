@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   const service = createServiceClient();
   let query = service
     .from("solicitacoes_indicacao_candidato")
-    .select("*, vagas(titulo, tipo_servico)")
+    .select("*, vagas(titulo, tipo_servico, created_at, num_posicoes, status)")
     .order("created_at", { ascending: false });
 
   if (statusFilter !== "todos") query = query.eq("status", statusFilter);

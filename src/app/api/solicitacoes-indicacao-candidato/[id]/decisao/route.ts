@@ -18,6 +18,7 @@ import { criarAdmissaoSemEnvio, removerAdmissaoCriada } from "@/lib/admissaoCria
 import { MSG_SEM_VAGA_APROVAR } from "@/lib/indicacaoSemVaga";
 import { linhaTabelaAdmissao, montarHtmlIndicacaoAprovada } from "@/lib/emailsEquipe";
 import { mensagemErrosAdmissao, validarCamposAdmissao } from "@/lib/admissaoCamposPadrao";
+import { mensagemVagaNaoAberta } from "@/lib/vagaEtiqueta";
 
 interface Params {
   params: Promise<{ id: string }>;
@@ -180,7 +181,7 @@ export async function POST(request: NextRequest, { params }: Params) {
     const service = createServiceClient();
     const { data: sol } = await service
       .from("solicitacoes_indicacao_candidato")
-      .select("*, vagas(id, titulo, tipo_servico, cidade, estado, cliente_id, status, unidade_id)")
+      .select("*, vagas(id, titulo, tipo_servico, cidade, estado, cliente_id, status, unidade_id, created_at)")
       .eq("id", id)
       .maybeSingle();
 
@@ -252,8 +253,11 @@ export async function POST(request: NextRequest, { params }: Params) {
     if (!sol.vaga_id) {
       return NextResponse.json({ error: MSG_SEM_VAGA_APROVAR, codigo: "sem_vaga" }, { status: 409 });
     }
-    if (!vaga || vaga.status !== "aberta") {
-      return NextResponse.json({ error: "A vaga desta indicação não está mais aberta." }, { status: 409 });
+    if (!vaga) {
+      return NextResponse.json({ error: "A vaga desta indicação não foi encontrada." }, { status: 409 });
+    }
+    if (vaga.status !== "aberta") {
+      return NextResponse.json({ error: mensagemVagaNaoAberta(vaga) }, { status: 409 });
     }
 
     if (parsed.data.candidato_existente_id && parsed.data.confirmar_criar_novo) {

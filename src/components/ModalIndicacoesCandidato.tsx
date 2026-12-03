@@ -3,7 +3,8 @@
 import { useState, useEffect } from "react";
 import { BotaoCurriculo } from "./BotaoCurriculo";
 import { BotaoAprovarIndicacao, CartaoIndicacaoTopo } from "./CartaoIndicacaoAnalista";
-import { estadoIndicacaoAnalista } from "@/lib/indicacaoSemVaga";
+import { estadoIndicacaoAnalista, type IndicacaoParaTela } from "@/lib/indicacaoSemVaga";
+import { mensagemVagaNaoAberta, vagaNaoAberta } from "@/lib/vagaEtiqueta";
 import { textoDiasTesteParaRH } from "@/lib/diasTeste";
 import { DIAS_AUXILIAR_PRORROGACAO, MAX_DIAS_CONTRATO, dataFimEfetiva, erroDataTermino, somarDiasIso } from "@/lib/dataTerminoContrato";
 import { fundoDeFormulario } from "@/lib/fundoDaJanela";
@@ -38,7 +39,7 @@ interface Indicacao {
   decidido_por: string | null;
   decidido_em: string | null;
   created_at: string;
-  vagas: { titulo: string; tipo_servico: string } | null;
+  vagas: NonNullable<IndicacaoParaTela["vagas"]> | null;
   // Indicação SEM vaga: vaga_id nulo e o tipo de serviço vem da própria indicação (sem_vaga_origem: nasceu sem vaga).
   vaga_id: string | null;
   tipo_servico?: string | null;
@@ -295,6 +296,9 @@ export default function ModalIndicacoesCandidato({ isOpen, onClose, onAprovado, 
                 const fimMaxMot = inicioMot ? somarDiasIso(inicioMot, MAX_DIAS_CONTRATO) : null;
                 const fim90Mot = inicioMot ? somarDiasIso(inicioMot, DIAS_AUXILIAR_PRORROGACAO) : null;
                 const bloqueadoPorFim = exigeFimCard && erroFimMot !== null;
+                // Vaga pausada/fechada/cancelada: bloqueia já na tela (o servidor também recusa). Recusar continua liberado.
+                const bloqueadoPorVaga = !semVaga && vagaNaoAberta(it.vagas);
+                const dicaBloqueio = bloqueadoPorVaga ? mensagemVagaNaoAberta(it.vagas!) : bloqueadoPorFim ? "Informe uma data de término válida acima." : undefined;
                 // Com vínculo em andamento o campo sobe junto com o rodapé fixo (acima do "Confirmar vínculo"): assim o
                 // rodapé sticky nunca fica por cima dele e a analista vê o campo e o botão juntos, sem rolar.
                 const fimNoRodape = vincularPara?.indicacaoId === it.id;
@@ -441,8 +445,8 @@ export default function ModalIndicacoesCandidato({ isOpen, onClose, onAprovado, 
                             Cancelar
                           </button>
                           <button
-                            disabled={!riscoEntendido || actionLoading === it.id || bloqueadoPorFim}
-                            title={bloqueadoPorFim ? "Informe uma data de término válida acima." : undefined}
+                            disabled={!riscoEntendido || actionLoading === it.id || bloqueadoPorFim || bloqueadoPorVaga}
+                            title={dicaBloqueio}
                             onClick={() => { setConfirmarCriarNovo(null); setRiscoEntendido(false); handleDecidir(it.id, "aprovar", undefined, true); }}
                             className="text-xs font-semibold text-white bg-orange-600 rounded px-3 py-1 hover:bg-orange-700 disabled:opacity-50"
                           >
@@ -456,6 +460,9 @@ export default function ModalIndicacoesCandidato({ isOpen, onClose, onAprovado, 
                     {pendente && (
                     <div className="sticky bottom-0 bg-white pt-2 -mb-2 pb-2 space-y-2 border-t border-gray-100">
                     {fimNoRodape && campoDataFim}
+                    {bloqueadoPorVaga && (
+                      <p className="text-xs text-red-700">Aprovar está bloqueado porque a vaga desta indicação não está aberta (veja o aviso no topo). Recusar continua disponível.</p>
+                    )}
                     {vincularPara?.indicacaoId === it.id && (() => {
                       const alvo = duplicados[it.id]?.find((d) => d.candidato_id === vincularPara.candidatoId);
                       return (
@@ -482,8 +489,8 @@ export default function ModalIndicacoesCandidato({ isOpen, onClose, onAprovado, 
                             </button>
                             <button
                               onClick={() => handleDecidir(it.id, "aprovar", vincularPara.candidatoId)}
-                              disabled={isLoading || bloqueadoPorFim}
-                              title={bloqueadoPorFim ? "Informe uma data de término válida acima." : undefined}
+                              disabled={isLoading || bloqueadoPorFim || bloqueadoPorVaga}
+                              title={dicaBloqueio}
                               className="text-xs font-semibold text-black bg-[#FFD700] rounded-lg px-3 py-1.5 hover:brightness-95 disabled:opacity-50"
                             >
                               {isLoading ? "Vinculando..." : "Confirmar vínculo"}
@@ -530,8 +537,8 @@ export default function ModalIndicacoesCandidato({ isOpen, onClose, onAprovado, 
                             <BotaoAprovarIndicacao
                               semVaga={semVaga}
                               carregando={isLoading}
-                              desabilitado={isLoading || buscandoDuplicado || bloqueadoPorFim}
-                              dica={estado.dicaAprovar ?? (bloqueadoPorFim ? "Informe uma data de término válida acima." : undefined)}
+                              desabilitado={isLoading || buscandoDuplicado || bloqueadoPorFim || bloqueadoPorVaga}
+                              dica={estado.dicaAprovar ?? dicaBloqueio}
                               onClick={() => handleDecidir(it.id, "aprovar")}
                             />
                           ) : null}

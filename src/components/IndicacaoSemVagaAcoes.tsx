@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import CamposAdmissaoPadrao from "./CamposAdmissaoPadrao";
+import { etiquetaVaga } from "@/lib/vagaEtiqueta";
 import { ROTULO_TIPO_SERVICO, TIPOS_SERVICO_INDICACAO } from "@/lib/indicacaoSemVaga";
 import { mensagemErrosAdmissao, validarCamposAdmissao, type CamposAdmissaoPadrao as DadosPadrao } from "@/lib/admissaoCamposPadrao";
 
@@ -18,6 +19,9 @@ interface VagaElegivel {
   titulo: string;
   cidade: string | null;
   estado: string | null;
+  tipo_servico: string;
+  created_at: string;
+  num_posicoes: number | null;
 }
 
 export interface ItemIndicacaoSemVaga {
@@ -95,6 +99,8 @@ export default function IndicacaoSemVagaAcoes({ item, onAtualizado }: Props) {
       .catch(() => { if (ativo) setErroVagas("Não foi possível carregar as vagas do cliente (erro de conexão)."); });
     return () => { ativo = false; };
   }, [item.id, temVaga, recarregarVagas]);
+
+  const escolhida = vagas?.find((v) => v.id === vagaEscolhida) ?? null;
 
   const abrir = (p: Painel) => {
     setErro("");
@@ -207,8 +213,10 @@ export default function IndicacaoSemVagaAcoes({ item, onAtualizado }: Props) {
               <label className="text-xs font-semibold text-gray-700" htmlFor={`vaga-${item.id}`}>Vaga do cliente (aberta, mesmo tipo e unidade)</label>
               <select id={`vaga-${item.id}`} value={vagaEscolhida} onChange={(e) => setVagaEscolhida(e.target.value)} className={inputCls}>
                 <option value="">Selecione...</option>
-                {vagas.map((v) => <option key={v.id} value={v.id}>{v.titulo}{v.cidade ? ` — ${v.cidade}${v.estado ? `/${v.estado}` : ""}` : ""}</option>)}
+                {vagas.map((v) => <option key={v.id} value={v.id}>{v.titulo}{v.cidade ? ` — ${v.cidade}${v.estado ? `/${v.estado}` : ""}` : ""}{" · "}{etiquetaVaga(v)}</option>)}
               </select>
+              {/* O seletor fechado corta textos longos: a etiqueta da escolhida repete aqui, inteira (é o que separa vagas de mesmo título). */}
+              {escolhida && <p className="text-[11px] text-gray-600">Vaga escolhida: <strong>{escolhida.titulo}</strong> · {etiquetaVaga(escolhida)}</p>}
               <div className="flex justify-end">
                 <button type="button" onClick={() => direcionar()} disabled={!vagaEscolhida || salvando} className={`${btnCls} border-black bg-black text-[#FFD700]`}>
                   {salvando ? "Direcionando..." : "Direcionar"}

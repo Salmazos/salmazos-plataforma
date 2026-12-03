@@ -10,6 +10,7 @@ import { mensagemErrosAdmissao, validarCamposAdmissao } from "@/lib/admissaoCamp
 import { faltandoObrigatorios } from "@/lib/admissaoObrigatorios";
 import { colunasDeDados, comHorario, dadosAoTrocarTipo, dadosVazios, integracaoPreenchidaParcialmente } from "@/lib/admissaoForm";
 import { MOSTRAR_DIA_TESTE_NO_PORTAL } from "@/lib/diaTestePortal";
+import { etiquetaVaga } from "@/lib/vagaEtiqueta";
 
 interface VagaAtiva {
   id: string;
@@ -17,6 +18,8 @@ interface VagaAtiva {
   tipo_servico: string;
   cidade: string | null;
   estado: string | null;
+  created_at: string;
+  num_posicoes: number | null;
 }
 
 // Opção do seletor "A Salmazos direciona (sem vaga)": a indicação nasce sem vaga e o analista direciona ou cria a vaga. Sempre disponível.
@@ -244,9 +247,12 @@ export default function IndicarCandidatoPage() {
               {vagas.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.titulo}{v.cidade ? ` — ${v.cidade}${v.estado ? `/${v.estado}` : ""}` : ""}
+                  {" · "}{etiquetaVaga({ created_at: v.created_at, num_posicoes: v.num_posicoes })}
                 </option>
               ))}
             </select>
+            {/* O seletor fechado corta textos longos no celular: a etiqueta da escolhida repete aqui, inteira. */}
+            {vaga && <p className="text-xs text-gray-500 mt-1">Vaga escolhida: {vaga.titulo} · {etiquetaVaga({ created_at: vaga.created_at, num_posicoes: vaga.num_posicoes })}</p>}
           </Field>
         </div>
 

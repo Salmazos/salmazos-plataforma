@@ -96,7 +96,7 @@ export async function POST(request: NextRequest, { params }: Params) {
       .eq("id", id)
       .eq("status", "pendente")
       .is("vaga_id", null)
-      .select("*, vagas(titulo, tipo_servico)")
+      .select("*, vagas(titulo, tipo_servico, created_at, num_posicoes, status)")
       .maybeSingle();
 
     if (ligarErr || !ligada) {

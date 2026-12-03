@@ -24,7 +24,7 @@ export async function GET(request: NextRequest, { params }: Params) {
   const service = createServiceClient();
   const { data, error } = await service
     .from("solicitacoes_indicacao_candidato")
-    .select("*, vagas(titulo, tipo_servico)")
+    .select("*, vagas(titulo, tipo_servico, created_at, num_posicoes, status)")
     .eq("id", id)
     .single();
 

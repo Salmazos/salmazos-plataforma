@@ -23,12 +23,13 @@ export async function GET(_request: NextRequest, { params }: Params) {
 
   const { data, error } = await service
     .from("vagas")
-    .select("id, titulo, cidade, estado, tipo_servico")
+    .select("id, titulo, cidade, estado, tipo_servico, created_at, num_posicoes")
     .eq("cliente_id", sol.cliente_id)
     .eq("status", "aberta")
     .eq("tipo_servico", sol.tipo_servico)
     .eq("unidade_id", sol.unidade_id)
-    .order("titulo", { ascending: true });
+    .order("titulo", { ascending: true })
+    .order("created_at", { ascending: true });
   if (error) {
     console.error("[GET vagas-elegiveis]", error.message);
     return NextResponse.json({ error: "Não foi possível carregar as vagas." }, { status: 500 });
