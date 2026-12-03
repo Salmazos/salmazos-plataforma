@@ -1,59 +1,117 @@
-// A IA do relatório faz UMA coisa: reescrever em linguagem profissional os textos de atividades (e o detalhe de "trabalho sem registro"). Recebe
-// SOMENTE esses textos: nunca o nome do candidato, a empresa, o cargo, a remuneração, o motivo de saída nem qualquer outra resposta.
-// Cada texto devolvido é validado; o que falhar em qualquer validação volta ao TEXTO ORIGINAL digitado. A IA nunca bloqueia nada.
-// Mesmo padrão e mesmo modelo das demais IAs da plataforma (fetch direto, ANTHROPIC_API_KEY, sem serviço novo).
-import { regraViolada } from "@/lib/entrevistaEstruturada";
+// A IA do relatório NARRA cada parágrafo a partir de fatos que o sistema calculou (entrevistaRelatorio.ts, montarBlocos). Recebe SOMENTE os fatos já
+// filtrados pela visibilidade (nome incluído; a pergunta interna 'bebe' nunca chega aqui). Cada bloco é validado sozinho: o que falhar volta ao
+// TEXTO FIXO daquele bloco, depois de uma segunda tentativa só para os reprovados. A IA nunca bloqueia nada.
+// Mesmo padrão e mesmo modelo das demais IAs da plataforma (fetch direto, ANTHROPIC_API_KEY, sem serviço novo). Log só com id do bloco e nome da regra.
+import { normalizarParaRegras, regraViolada } from "@/lib/entrevistaEstruturada";
+import type { BlocoRelatorio } from "@/lib/entrevistaRelatorio";
 
-export const SISTEMA_MELHORIA_TEXTOS =
-  'Você reescreve, em português, trechos curtos de atividades profissionais digitados por um analista de RH, em linguagem profissional e na terceira pessoa neutra (por exemplo: "Responsável por…", "Suas atividades envolviam…"). Use SOMENTE o que está no texto original: não acrescente tarefa, máquina, número, empresa, resultado nem adjetivo que não esteja nele. Não avalie a pessoa, não recomende nada e não tire conclusão sobre motivo de saída ou estabilidade. Não use "o candidato", "a candidata", "desligado" nem "desligada". Mantenha todos os números exatamente como estão. Responda APENAS com JSON no formato {"itens":[{"id":"...","texto":"..."}]}, com o mesmo número de itens e os mesmos ids da entrada.';
+export const SISTEMA_NARRACAO =
+  'Você redige o relatório de uma entrevista feita por um analista de RH. Escreva em português do Brasil, em terceira pessoa, com a voz natural e fluida de quem conversou com a pessoa, sem tom de formulário, sem barras ("/") e sem dois-pontos desnecessários. Use frases completas e variadas.\n' +
+  'Para o que a pessoa declarou, use verbos de relato como "informou que", "relatou que" e "contou que", variando; não repita o mesmo verbo em todas as frases.\n' +
+  'Use SOMENTE os fatos recebidos. Não acrescente nenhum fato, número, data, valor, empresa, cargo, cidade, atividade, motivo ou adjetivo que não esteja nos fatos. Não omita nenhum fato recebido (saúde, medicação, cirurgia e filhos incluídos). Você pode corrigir ortografia, acentuação e maiúsculas das palavras digitadas (por exemplo, "visicula" para "vesícula"), sem mudar o sentido.\n' +
+  'Datas, períodos, tempo na empresa, remuneração e nomes de empresas devem aparecer exatamente como recebidos.\n' +
+  'Não avalie a pessoa, não opine e não conclua nada (nada de "perfil", "adequado", "ideal", "estável", "recomendo" ou "nota"). Não interprete o motivo da saída. Nunca use "o candidato" nem "a candidata": use o nome na primeira menção e, depois, repita o nome ou reescreva a frase de forma neutra (os fatos não trazem o gênero, então não use "ela" nem "ele"). Não flexione gênero por conta própria: o estado civil fica como foi digitado.\n' +
+  'Estrutura: cada bloco é UM parágrafo, em uma única linha de texto. "abertura" é um parágrafo; "residencia_formacao" e "sem_registro_e_carteira" são parágrafos curtos; cada "exp_N" é um parágrafo que começa no estilo "Trabalhou na empresa X como Y …" (padrão da Salmazos), com o período e o tempo na empresa quando houver, as atividades em linguagem profissional, e a remuneração e o motivo da saída em frases naturais ("A remuneração era de …", "Saiu da empresa por …" ou "O motivo da saída foi …"); "cnh_veiculo" é uma frase.\n' +
+  'Exemplo do tom desejado (não copie os fatos): "Informou que não possui problemas de saúde, não faz uso de medicação controlada e não possui vícios." e "Trabalhou na empresa Covolan Indústria Têxtil Ltda, no período de 02/10/2024 a 12/08/2025, no cargo de Tecelão III. Suas atividades envolviam a operação e o monitoramento de teares industriais. A remuneração mensal era de R$ 3.500,00. Saiu da empresa por motivos pessoais."\n' +
+  'Responda APENAS com JSON no formato {"<id do bloco>": "<texto do parágrafo>"}, com todos os ids recebidos e nenhum a mais.';
 
-export interface ItemMelhoria {
-  chave: string;
-  texto: string;
+export const AVISO_REFORCO_NARRACAO =
+  'ATENÇÃO: a versão anterior destes blocos foi recusada. Reescreva usando EXATAMENTE os mesmos números, datas, valores, tempo, nomes de empresa e cargo dos fatos, sem acrescentar nenhuma palavra com inicial maiúscula que não esteja nos fatos, sem "ela" nem "ele", sem "candidato" nem "candidata" e sem nenhuma avaliação.';
+
+export function montarEntradaIa(blocos: BlocoRelatorio[]): { blocos: { id: string; fatos: string[] }[] } {
+  return { blocos: blocos.map((b) => ({ id: b.id, fatos: b.fatos })) };
 }
 
-// Os ids que vão para a IA são "1", "2", … (nada que identifique a experiência ou a entrevista).
-export function montarEntradaIa(itens: ItemMelhoria[]): { itens: { id: string; texto: string }[] } {
-  return { itens: itens.map((it, i) => ({ id: String(i + 1), texto: it.texto })) };
+const numeros = (t: string) => new Set(t.match(/\d+/g) ?? []);
+const semAcento = normalizarParaRegras;
+const PALAVRAS = /[\p{L}\p{N}]+/gu;
+
+// Palavras proibidas no texto narrado (texto normalizado: minúsculas, sem acento). Valem salvo se o próprio fato já traz a palavra
+// (ex.: empresa "Ambev Bebidas", atividade "atendia candidatos"): aí ela é do fato, não da IA.
+const PROIBIDAS: { nome: string; padrao: RegExp }[] = [
+  { nome: "candidato", padrao: /\bcandidat[oa]s?\b/ },
+  { nome: "desligado", padrao: /\bdesligad[oa]s?\b/ },
+  { nome: "bebida", padrao: /\b(bebe|bebem|bebida|bebidas|alcool|alcoolic[oa]s?|alcoolismo|etilismo|etilista)\b/ },
+  { nome: "genero_pronome", padrao: /\b(ela|ele|elas|eles|dela|dele|delas|deles)\b/ },
+];
+
+// Palavras comuns que podem aparecer com inicial maiúscula fora do começo da frase sem serem "nome novo".
+const FUNCIONAIS = new Set(["a", "o", "as", "os", "um", "uma", "de", "da", "do", "das", "dos", "em", "no", "na", "nos", "nas", "por", "para", "com", "sem", "e", "ou", "que", "se", "ao", "aos", "ate"]);
+
+function distancia(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let anterior = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const atual = [i];
+    for (let j = 1; j <= b.length; j++) atual[j] = Math.min(anterior[j] + 1, atual[j - 1] + 1, anterior[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    anterior = atual;
+  }
+  return anterior[b.length];
 }
 
-const numeros = (t: string) => t.match(/\d+/g) ?? [];
-const PALAVRAS_PROIBIDAS = /\bcandidat[oa]s?\b|\bdesligad[oa]s?\b/i;
+// Palavra com inicial maiúscula (fora do começo de frase) que NÃO existe nos fatos: nome inventado. Aceita correção de ortografia: palavra a até
+// 2 letras de distância de alguma palavra dos fatos (só para palavras com 5 letras ou mais: em palavra curta, 2 letras já é outra palavra).
+function temMaiusculaNova(texto: string, fatos: string): boolean {
+  const dosFatos = new Set((fatos.match(PALAVRAS) ?? []).map(semAcento));
+  const listaFatos = [...dosFatos];
+  for (const m of texto.matchAll(PALAVRAS)) {
+    const palavra = m[0];
+    if (palavra[0] === palavra[0].toLowerCase() || /^\d/.test(palavra)) continue;
+    const antes = texto.slice(0, m.index).replace(/[\s"'(“‘]+$/, "");
+    if (antes === "" || /[.!?]$/.test(antes)) continue;
+    const norm = semAcento(palavra);
+    if (dosFatos.has(norm) || FUNCIONAIS.has(norm)) continue;
+    if (norm.length >= 5 && listaFatos.some((f) => f.length >= 5 && distancia(norm, f) <= 2)) continue;
+    return true;
+  }
+  return false;
+}
 
-// Devolve o texto reescrito aprovado (por chave) e os MOTIVOS (só nomes) de cada item recusado: nunca o conteúdo.
-export function validarMelhorias(itens: ItemMelhoria[], respostaDaIa: string): { melhorados: Record<string, string>; motivos: string[] } {
+// Nome da primeira regra violada pelo texto narrado de UM bloco (ou null se aprovado). Só o nome vai para o log.
+export function motivoReprovacao(bloco: BlocoRelatorio, texto: string): string | null {
+  const fatos = bloco.fatos.join(" ");
+  if (texto.length > fatos.length * 2 + 300) return "tamanho";
+  const nosFatos = numeros(fatos);
+  const nosTexto = numeros(texto);
+  if (nosFatos.size !== nosTexto.size || [...nosTexto].some((n) => !nosFatos.has(n))) return "numeros";
+  const t = semAcento(texto);
+  if (bloco.literais.some((l) => !t.includes(semAcento(l)))) return "literal_ausente";
+  const f = semAcento(fatos);
+  for (const p of PROIBIDAS) if (p.padrao.test(t) && !p.padrao.test(f)) return p.nome;
+  const regra = regraViolada(texto);
+  if (regra && !regraViolada(fatos)) return regra;
+  if (temMaiusculaNova(texto, fatos)) return "palavra_nova";
+  return null;
+}
+
+// Devolve o texto narrado aprovado (por id de bloco) e os motivos de cada recusa (id + nome da regra, nunca conteúdo).
+export function validarNarracoes(blocos: BlocoRelatorio[], respostaDaIa: string): { aprovados: Record<string, string>; recusas: { id: string; motivo: string }[] } {
   const bruto = respostaDaIa.slice(respostaDaIa.indexOf("{"), respostaDaIa.lastIndexOf("}") + 1);
   let json: unknown;
   try {
     json = JSON.parse(bruto);
   } catch {
-    return { melhorados: {}, motivos: ["json_invalido"] };
+    return { aprovados: {}, recusas: blocos.map((b) => ({ id: b.id, motivo: "json_invalido" })) };
   }
-  const lista = (json as { itens?: unknown })?.itens;
-  if (!Array.isArray(lista) || lista.length !== itens.length) return { melhorados: {}, motivos: ["quantidade"] };
-  const porId = new Map<string, unknown>();
-  for (const x of lista as { id?: unknown; texto?: unknown }[]) {
-    if (typeof x?.id !== "string" || porId.has(x.id)) return { melhorados: {}, motivos: ["ids"] };
-    porId.set(x.id, x.texto);
+  if (!json || typeof json !== "object" || Array.isArray(json)) return { aprovados: {}, recusas: blocos.map((b) => ({ id: b.id, motivo: "json_invalido" })) };
+  const objeto = json as Record<string, unknown>;
+  const aprovados: Record<string, string> = {};
+  const recusas: { id: string; motivo: string }[] = [];
+  for (const b of blocos) {
+    const bruto = objeto[b.id];
+    const texto = typeof bruto === "string" ? bruto.replace(/\s+/g, " ").trim() : "";
+    if (!texto) {
+      recusas.push({ id: b.id, motivo: "vazio" });
+      continue;
+    }
+    const motivo = motivoReprovacao(b, texto);
+    if (motivo) recusas.push({ id: b.id, motivo });
+    else aprovados[b.id] = texto;
   }
-  const melhorados: Record<string, string> = {};
-  const motivos: string[] = [];
-  itens.forEach((it, i) => {
-    const novo = porId.get(String(i + 1));
-    if (typeof novo !== "string" || !novo.trim()) return void motivos.push("vazio");
-    const texto = novo.trim();
-    const originais = new Set(numeros(it.texto));
-    if (numeros(texto).some((n) => !originais.has(n))) return void motivos.push("numero_novo");
-    if (PALAVRAS_PROIBIDAS.test(texto) && !PALAVRAS_PROIBIDAS.test(it.texto)) return void motivos.push("palavra_proibida");
-    if (texto.length > it.texto.length * 2.5 + 60) return void motivos.push("tamanho");
-    const regra = regraViolada(texto);
-    if (regra && !regraViolada(it.texto)) return void motivos.push(regra);
-    melhorados[it.chave] = texto;
-  });
-  return { melhorados, motivos };
+  return { aprovados, recusas };
 }
 
-async function chamarIa(itens: ItemMelhoria[]): Promise<string> {
+async function chamarIa(blocos: BlocoRelatorio[], reforco: boolean): Promise<string> {
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -63,9 +121,9 @@ async function chamarIa(itens: ItemMelhoria[]): Promise<string> {
     },
     body: JSON.stringify({
       model: "claude-haiku-4-5-20251001",
-      max_tokens: 2000,
-      system: SISTEMA_MELHORIA_TEXTOS,
-      messages: [{ role: "user", content: JSON.stringify(montarEntradaIa(itens)) }],
+      max_tokens: Math.min(16000, 1500 + 450 * blocos.length),
+      system: reforco ? `${SISTEMA_NARRACAO}\n${AVISO_REFORCO_NARRACAO}` : SISTEMA_NARRACAO,
+      messages: [{ role: "user", content: JSON.stringify(montarEntradaIa(blocos)) }],
     }),
   });
   const aiData = await response.json();
@@ -73,15 +131,23 @@ async function chamarIa(itens: ItemMelhoria[]): Promise<string> {
   return (aiData.content ?? []).map((i: { type: string; text?: string }) => i.text ?? "").join("").trim();
 }
 
-// Uma chamada só. Qualquer falha (IA fora do ar, resposta inválida) devolve {} = todos os textos ficam como digitados. O log leva só nomes.
-export async function melhorarTextos(itens: ItemMelhoria[]): Promise<Record<string, string>> {
-  if (itens.length === 0) return {};
-  try {
-    const { melhorados, motivos } = validarMelhorias(itens, await chamarIa(itens));
-    for (const motivo of motivos) console.error("[entrevistaRelatorio] texto original mantido, motivo:", motivo);
-    return melhorados;
-  } catch {
-    console.error("[entrevistaRelatorio] IA indisponível: textos originais mantidos");
-    return {};
+// UMA chamada para todos os blocos; se algum for reprovado, UMA segunda chamada só com os reprovados (com o aviso de reforço). O que ainda falhar
+// fica de fora do resultado = texto fixo. IA fora do ar ou resposta quebrada nunca lança: o relatório sai todo com o texto fixo.
+export async function narrarBlocos(blocos: BlocoRelatorio[]): Promise<Record<string, string>> {
+  const aprovados: Record<string, string> = {};
+  let pendentes = blocos.filter((b) => b.fatos.length > 0);
+  for (let tentativa = 0; tentativa < 2 && pendentes.length > 0; tentativa++) {
+    let bruto: string;
+    try {
+      bruto = await chamarIa(pendentes, tentativa > 0);
+    } catch {
+      console.error("[entrevistaRelatorio] IA indisponível: textos fixos mantidos");
+      return aprovados;
+    }
+    const { aprovados: novos, recusas } = validarNarracoes(pendentes, bruto);
+    Object.assign(aprovados, novos);
+    for (const r of recusas) console.error(`[entrevistaRelatorio] narração recusada (tentativa ${tentativa + 1}), bloco ${r.id}, regra:`, r.motivo);
+    pendentes = pendentes.filter((b) => !(b.id in aprovados));
   }
+  return aprovados;
 }
