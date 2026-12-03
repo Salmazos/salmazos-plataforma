@@ -542,7 +542,7 @@ await ok("relatório: formação, trabalho sem registro, último registro e CNH/
   assert.equal(hab({ sim: true, texto: "B" }, { sim: true }), "Possui CNH categoria B e veículo próprio.");
   assert.equal(hab({ sim: true, texto: "B" }, { sim: false }), "Possui CNH categoria B, mas não possui veículo próprio.");
   for (const digitado of ["B", "CNH B", "Tipo B", "cnh categoria b", "B."]) assert.equal(hab({ sim: true, texto: digitado }, { sim: true }), "Possui CNH categoria B e veículo próprio.", digitado);
-  for (const digitado of ["A/B", "A e B", "AB", "A, B", "CNH A/B", "Tipo A e B"]) assert.equal(hab({ sim: true, texto: digitado }, { sim: true }), "Possui CNH categorias A/B e veículo próprio.", digitado);
+  for (const digitado of ["A/B", "A e B", "A, B", "CNH A/B", "Tipo A e B"]) assert.equal(hab({ sim: true, texto: digitado }, { sim: true }), "Possui CNH categorias A/B e veículo próprio.", digitado);
   assert.equal(hab({ sim: true, texto: "B" }, null), "Possui CNH categoria B.");
   assert.equal(hab({ sim: true, texto: "C e E" }, { sim: true }), "Possui CNH categorias C/E e veículo próprio.", "'E' maiúsculo é a categoria E");
   assert.equal(hab({ sim: true, texto: "B vencida" }, { sim: true }), "Possui CNH B vencida e veículo próprio.", "texto livre: como digitado, sem repetir CNH");
@@ -2235,6 +2235,69 @@ await ok("janela e telas: fonte do modal (erro sem 'Iniciar', Fazer nova entrevi
   for (const p of ["src/app/portal/(app)/candidato/[id]/page.tsx", "src/lib/entrevistaPortal.ts"]) {
     assert.ok(!/entrevista_status|mapEstadoEntrevistaPorCandidatura/.test(ler(p)), p);
   }
+});
+
+// ── Redação das linhas fixas quando o analista digita frase pronta (casos reais) ──
+const linhaDoRelatorio = (respostas: any[], comeco: string) => montar({ nome: "Ana", respostas }).split("\n").find((l) => l.startsWith(comeco)) ?? "";
+const cnhCom = (texto: string | undefined, veiculo: boolean | null) =>
+  montar({ nome: "Ana", respostas: [R("cnh", "sim_nao_texto", { sim: true, texto }), ...(veiculo == null ? [] : [R("veiculo_proprio", "sim_nao", { sim: veiculo })])] }).split("\n\n").pop();
+
+await ok("CNH: detalhe digitado como frase não repete 'Possui CNH' (caso real) e as variações", () => {
+  assert.equal(cnhCom("Possui CNH B", true), "Possui CNH categoria B e veículo próprio.");
+  for (const d of ["B", "categoria B", "cnh b", "Tem a CNH B.", "tem carteira de habilitação categoria B", "HABILITAÇÃO: B", "habilitacao b", "Possui carteira de motorista tipo B", "Possui CNH B e veículo próprio"]) {
+    assert.equal(cnhCom(d, true), "Possui CNH categoria B e veículo próprio.", d);
+  }
+  assert.equal(cnhCom("Tipo AB", true), "Possui CNH categoria AB e veículo próprio.");
+  for (const c of ["AB", "AC", "AD", "AE"]) assert.equal(cnhCom(`CNH ${c.toLowerCase()}`, null), `Possui CNH categoria ${c}.`, c);
+  assert.equal(cnhCom("A", null), "Possui CNH categoria A.", "'A' sozinho é a categoria, não artigo");
+  for (const d of ["", undefined, "Possui CNH", "tem habilitação"]) assert.equal(cnhCom(d, true), "Possui CNH e veículo próprio.", String(d));
+  assert.equal(cnhCom("Possui CNH vencida", null), "Possui CNH vencida.");
+  assert.equal(cnhCom("Possui CNH B", false), "Possui CNH categoria B, mas não possui veículo próprio.");
+});
+
+await ok("Reside: sem repetir o verbo digitado (caso real), com a preposição certa e maiúsculas só em nome de lugar", () => {
+  const casos: [string, string][] = [
+    ["Mora no bairro vista alegre", "Reside no bairro Vista Alegre."],
+    ["Mora em Hortolândia", "Reside em Hortolândia."],
+    ["moro no Jardim Amanda - Hortolândia", "Reside no Jardim Amanda - Hortolândia."],
+    ["ele reside na rua X", "Reside na rua X."],
+    ["Vista Alegre", "Reside em Vista Alegre."],
+    ["Reside em Sumaré.", "Reside em Sumaré."],
+    ["Ela está morando na vila são pedro", "Reside na vila São Pedro."],
+    ["residente no parque dos pinheiros, em campinas", "Reside no parque dos Pinheiros, em campinas."],
+    ["Mora atualmente no bairro jardim santa rita de cássia", "Reside atualmente no bairro Jardim Santa Rita de Cássia."],
+    ["No bairro vista alegre perto do mercado", "Reside no bairro Vista Alegre perto do mercado."],
+    ["mora no bairro são jorge e trabalha perto", "Reside no bairro São Jorge e trabalha perto."],
+    ["Moreira César", "Reside em Moreira César."],
+    ["mora sozinho em Sumaré", "Reside sozinho em Sumaré."],
+    ["Mora há 2 anos no bairro vista alegre", "Reside há 2 anos no bairro Vista Alegre."],
+    ["Santa Bárbara d'Oeste no bairro Planalto do Sol", "Reside em Santa Bárbara d'Oeste no bairro Planalto do Sol."],
+  ];
+  for (const [digitado, esperado] of casos) assert.equal(linhaDoRelatorio([R("reside", "texto", { texto: digitado })], "Reside"), esperado, digitado);
+  assert.equal(linhaDoRelatorio([R("idade", "texto", { texto: "30" }), R("reside", "texto", { texto: "mora" })], "Reside"), "", "só o verbo: nenhum lugar inventado");
+});
+
+await ok("Formação: verbo do começo vai para a 3ª pessoa no texto fixo e nos fatos da IA (caso real); a IA continua sem poder acrescentar fato", () => {
+  const casos: [string, string][] = [
+    ["Estudo até o 3º ano completo", "Estudou até o 3º ano completo"],
+    ["Estudei até a 8ª série", "Estudou até a 8ª série"],
+    ["cursei ensino médio", "Cursou ensino médio"],
+    ["Concluí o ensino médio", "Concluiu o ensino médio"],
+    ["Estudo na faculdade, 3º semestre", "Estudo na faculdade, 3º semestre"],
+    ["Estudo incompleto", "Estudo incompleto"],
+    ["Ensino médio completo", "Ensino médio completo"],
+  ];
+  for (const [digitado, esperado] of casos) {
+    const b = REL.montarBlocos({ nome: "Ana", cargoVaga: null, respostas: [R("escolaridade", "texto", { texto: digitado })], experiencias: [] }).blocos.find((x: any) => x.id === "formacao");
+    assert.equal(b.fixo, `Formação | Conhecimentos: ${esperado}.`, digitado);
+    assert.deepEqual(b.fatos, [`Escolaridade: ${esperado}`], digitado);
+  }
+  const b = REL.montarBlocos({ nome: "Ana", cargoVaga: null, respostas: [R("escolaridade", "texto", { texto: "Estudo até o 3º ano completo" })], experiencias: [] }).blocos.find((x: any) => x.id === "formacao");
+  const motivos = (t: string) => RIA.validarNarracoes([b], JSON.stringify({ formacao: t })).recusas.map((r: any) => r.motivo);
+  assert.deepEqual(motivos("Estudou até o 3º ano completo."), []);
+  assert.deepEqual(motivos("Estudou até o 3º ano completo na Escola Anchieta."), ["palavra_nova"]);
+  assert.deepEqual(motivos("Estudou até o 3º ano completo em 2015."), ["numeros"]);
+  assert.ok(RIA.SISTEMA_NARRACAO.includes("Estudou até o"), "o prompt pede a 3ª pessoa");
 });
 
 console.log(`\n${n} verificações OK`);

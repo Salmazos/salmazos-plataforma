@@ -123,13 +123,86 @@ export function categoriasCnh(texto: string): string[] | null {
   return categorias.length > 0 ? categorias : null;
 }
 
-// "Possui CNH categoria B" / "Possui CNH categorias A/B"; sem categoria reconhecível, o texto digitado (sem repetir "CNH"); sem texto, "Possui CNH".
-function frasePossuiCnh(texto: string | null): string {
-  if (!texto) return "Possui CNH";
-  const categorias = categoriasCnh(texto);
+// O analista costuma digitar o detalhe já como frase ("Possui CNH B"): o começo que a linha fixa vai escrever de novo é descartado.
+// "a"/"de" só saem quando vêm antes de outra palavra descartada ("tem a CNH", "carteira de habilitação"): sozinho, "A" é a categoria.
+const PREFIXO_CNH = /^(?:(?:(?:a|de)\s+)?(?:possui|tem|cnh|categorias?|cat|tipos?|carteira|habilitacao|habilitado)(?![a-z0-9])|de\s+motorista(?![a-z0-9]))[\s:.,\-–]*/;
+
+// Compara sem acento e sem maiúsculas, mas corta o texto ORIGINAL (cada letra acentuada volta a ter 1 caractere no normalizado).
+function tirarPrefixos(texto: string, prefixo: RegExp): string {
+  let resto = limpar(texto).normalize("NFC");
+  for (let m = prefixo.exec(normalizarParaRegras(resto)); m && m[0]; m = prefixo.exec(normalizarParaRegras(resto))) resto = resto.slice(m[0].length);
+  return resto;
+}
+
+const CATEGORIA_CNH = /^(?:a[bcde]?|[bcde])$/i;
+
+// "Possui CNH categoria B" / "categoria AB" / "categorias A/B" (digitadas separadas); sem categoria reconhecível, o que sobrou do texto
+// digitado (sem repetir "CNH"); sem nada, "Possui CNH".
+function frasePossuiCnh(texto: string | null, temVeiculo: boolean): string {
+  let detalhe = tirarPrefixos(semPontoFinal(texto ?? ""), PREFIXO_CNH);
+  // "B e veículo próprio" no detalhe: o veículo é outra pergunta e a linha já o acrescenta.
+  if (temVeiculo) detalhe = detalhe.replace(/(?:^|[\s,]+)e\s+(?:(?:possui|tem)\s+)?(?:ve[ií]culo|carro|moto)(?:\s+pr[óo]pri[oa])?$/i, "");
+  if (!detalhe) return "Possui CNH";
+  if (CATEGORIA_CNH.test(detalhe)) return `Possui CNH categoria ${detalhe.toUpperCase()}`;
+  const categorias = categoriasCnh(detalhe);
   if (categorias) return `Possui CNH ${categorias.length > 1 ? "categorias" : "categoria"} ${categorias.join("/")}`;
-  const detalhe = semPontoFinal(texto).replace(/^cnh\s*/i, "");
-  return `Possui CNH${detalhe ? ` ${detalhe}` : ""}`;
+  return `Possui CNH ${detalhe}`;
+}
+
+const SUJEITO_DE_MORADIA = /^(?:(?:ele|ela|mora|moro|reside|resido|morando|residindo|residente)|(?:esta|estou)(?=\s+(?:morando|residindo)))(?![a-z0-9])[\s:,]*/;
+// Começos que já formam frase depois de "Reside" sem precisar de "em".
+const COMECA_COM_PREPOSICAO = /^(?:em|no|na|nos|nas|num|numa|com|perto|pr[óo]ximo|sozinh[oa]|h[áa]|desde)(?![\p{L}\p{N}])/iu;
+
+const ANTES_DE_NOME = new Set(["bairro", "cidade", "jardim", "vila", "parque", "residencial", "distrito"]);
+const CONECTOR_DE_NOME = new Set(["de", "da", "do", "das", "dos", "e"]);
+// Palavra que encerra o nome do lugar: dali em diante o texto fica como foi digitado.
+const FIM_DE_NOME = new Set(["em", "no", "na", "nos", "nas", "num", "numa", "com", "perto", "proximo", "ao", "aos", "para", "que", "mas", "ou", "ha", "desde", "faz", "tem", "mora", "moro", "atualmente", "aqui", "bairro", "cidade", "distrito", "rua", "avenida", "casa", "apartamento", "aluguel", "alugada", "propria", "trabalha", "estuda", "vive", "paga", "divide"]);
+
+const inicialMaiuscula = (palavra: string) =>
+  palavra.split("-").map((p) => (CONECTOR_DE_NOME.has(p) ? p : /^d'/i.test(p) ? `d'${maiuscula(p.slice(2))}` : maiuscula(p))).join("-");
+
+// "bairro vista alegre" -> "bairro Vista Alegre". Só mexe na inicial de palavras que vêm depois de uma das ANTES_DE_NOME, até pontuação,
+// número, " - " ou FIM_DE_NOME. Mais de 5 palavras seguidas provavelmente não é só um nome: fica como digitado.
+function maiusculasEmNomeDeLugar(texto: string): string {
+  const palavras = texto.split(" ");
+  for (let i = 0; i < palavras.length; i++) {
+    if (!ANTES_DE_NOME.has(normalizarParaRegras(palavras[i]))) continue;
+    const nome: number[] = [];
+    for (let j = i + 1; j < palavras.length; j++) {
+      const semPontuacao = palavras[j].replace(/[,;.)]+$/, "");
+      if (!/^[\p{L}'’-]*\p{L}$/u.test(semPontuacao) || FIM_DE_NOME.has(normalizarParaRegras(semPontuacao))) break;
+      nome.push(j);
+      if (semPontuacao !== palavras[j]) break;
+    }
+    if (nome.length > 5) continue;
+    for (const j of nome) palavras[j] = inicialMaiuscula(palavras[j]);
+  }
+  return palavras.join(" ");
+}
+
+// "Mora no bairro vista alegre" -> "Reside no bairro Vista Alegre."; "Vista Alegre" -> "Reside em Vista Alegre.". Nada é acrescentado ao lugar.
+export function linhaResidencia(digitado: string): string {
+  let resto = tirarPrefixos(semPontoFinal(digitado), SUJEITO_DE_MORADIA);
+  const adverbio = /^atualmente\s+/i.exec(resto)?.[0] ?? "";
+  resto = tirarPrefixos(resto.slice(adverbio.length), SUJEITO_DE_MORADIA);
+  if (!resto) return "";
+  const lugar = COMECA_COM_PREPOSICAO.test(resto) ? `${resto.charAt(0).toLocaleLowerCase("pt-BR")}${resto.slice(1)}` : `em ${resto}`;
+  return `Reside ${adverbio.toLocaleLowerCase("pt-BR")}${maiusculasEmNomeDeLugar(lugar)}.`;
+}
+
+// Escolaridade e cursos digitados na voz de quem anotou ou de quem respondeu: o verbo do COMEÇO vai para a 3ª pessoa. "Estudo" só quando
+// seguido de "até": "Estudo na faculdade X" pode ser quem ainda estuda, e "Estudo incompleto" nem é verbo.
+const VERBOS_DE_FORMACAO: [RegExp, string][] = [
+  [/^estudo(?=\s+at[ée](?![\p{L}]))/iu, "Estudou"],
+  [/^estudei(?![\p{L}])/iu, "Estudou"],
+  [/^cursei(?![\p{L}])/iu, "Cursou"],
+  [/^conclu[ií](?![\p{L}])/iu, "Concluiu"],
+];
+
+export function formacaoEmTerceiraPessoa(digitado: string): string {
+  const t = limpar(digitado).normalize("NFC");
+  const troca = VERBOS_DE_FORMACAO.find(([padrao]) => padrao.test(t));
+  return troca ? t.replace(troca[0], troca[1]) : t;
 }
 
 const maiuscula = (t: string) => `${t.charAt(0).toLocaleUpperCase("pt-BR")}${t.slice(1)}`;
@@ -231,9 +304,9 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
       frases.push(`Mora com ${resto}.`);
     }
   }
-  // "Reside em X." é linha FIXA logo abaixo da abertura (quebra simples): o endereço nunca passa pela IA.
+  // "Reside em X." / "Reside no bairro X." é linha FIXA logo abaixo da abertura (quebra simples): o endereço nunca passa pela IA.
   const reside = m.get("reside")?.texto;
-  const linhaReside = reside ? `Reside em ${semPontoFinal(reside).replace(/^reside\s+em\s+/i, "")}.` : "";
+  const linhaReside = reside ? linhaResidencia(reside) : "";
   if (fatos.length === 0 && !linhaReside) return null;
   const corpo = [...(nomeLimpo ? [nomeLimpo] : []), ...partes];
   const inicio = corpo.length > 0 ? `${maiuscula(corpo.join(", "))}.` : "";
@@ -250,8 +323,9 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
 
 // "Formação | Conhecimentos: " é rótulo FIXO; a IA escreve só o que vem depois (escolaridade e cursos, com a ortografia corrigida).
 function blocoFormacao(m: Map<string, Resp>): BlocoRelatorio | null {
-  const escolaridade = m.get("escolaridade")?.texto;
-  const cursos = m.get("cursos")?.texto;
+  const emTerceira = (t: string | null | undefined) => (t ? formacaoEmTerceiraPessoa(t) : null);
+  const escolaridade = emTerceira(m.get("escolaridade")?.texto);
+  const cursos = emTerceira(m.get("cursos")?.texto);
   const fatos: string[] = [];
   if (escolaridade) fatos.push(`Escolaridade: ${limpar(escolaridade)}`);
   if (cursos) fatos.push(`Cursos e conhecimentos: ${limpar(cursos)}`);
@@ -364,7 +438,7 @@ function blocoHabilitacao(m: Map<string, Resp>): BlocoRelatorio | null {
   const temVeiculo = veiculo && veiculo.sim != null ? veiculo.sim : null;
   let fixo: string;
   if (temCnh === true) {
-    const base = frasePossuiCnh(cnh?.texto ?? null);
+    const base = frasePossuiCnh(cnh?.texto ?? null, temVeiculo === true);
     fixo = temVeiculo === true ? `${base} e veículo próprio.` : temVeiculo === false ? `${base}, mas não possui veículo próprio.` : `${base}.`;
   } else if (temCnh === false) {
     fixo = temVeiculo === true ? "Não possui CNH, mas possui veículo próprio." : temVeiculo === false ? "Não possui CNH nem veículo próprio." : "Não possui CNH.";

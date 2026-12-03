@@ -22,7 +22,7 @@ export const SISTEMA_NARRACAO =
   REGRA_NEGACAO + '\n' +
   'Estrutura: cada bloco é UM texto, em uma única linha. Você recebe apenas estes blocos (o sistema escreve sozinho o título, o endereço, a remuneração, o motivo da saída e a CNH; não os mencione):\n' +
   '- "abertura": no estilo "{Nome}, {idade} anos, {estado civil como digitado}, {filhos}." seguido de "Informou que …" (saúde e medicação, cirurgia, vícios e com quem mora) em frases naturais. Não escreva onde a pessoa mora.\n' +
-  '- "formacao": o sistema já escreve o rótulo "Formação | Conhecimentos:". Escreva SOMENTE o que vem depois dele (escolaridade e cursos, com a ortografia corrigida), sem repetir o rótulo.\n' +
+  '- "formacao": o sistema já escreve o rótulo "Formação | Conhecimentos:". Escreva SOMENTE o que vem depois dele (escolaridade e cursos, com a ortografia corrigida), sem repetir o rótulo. Verbo digitado em primeira pessoa passa para a terceira ("Estudei" ou "Estudo até o…" vira "Estudou até o…"; quem diz que ainda está estudando, "Estuda"), sem acrescentar escola, curso, ano ou situação.\n' +
   '- "sem_registro_e_carteira": o trabalho sem registro (diária ou freelancer) e o último registro em carteira. A pergunta sobre trabalho sem registro é no presente: quando a resposta é Sim, "Atualmente …" é permitido.\n' +
   '- "exp_N": uma experiência, no estilo "Trabalhou na empresa X como Y, durante T, no período de A a B." (use só o que os fatos trazem: sem período, sem tempo) e depois as atividades em texto corrido. ' + REGRA_EXPERIENCIA + '\n' +
   'Cirurgia: a pergunta é sobre cirurgia RECENTE. Quando os fatos disserem que a resposta foi Sim, escreva "cirurgia recente" no texto; nunca apenas "cirurgia".\n' +
