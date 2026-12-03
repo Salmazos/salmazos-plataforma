@@ -1,6 +1,7 @@
 import SemAcessoPainel from "@/components/SemAcessoPainel";
 import { notFound } from "next/navigation";
 import { createServiceClient } from "@/lib/supabase/server";
+import { mapEstadoEntrevistaPorCandidatura } from "@/lib/entrevistaDados";
 import VagaDetalheClient from "@/components/VagaDetalheClient";
 import { ETAPAS_SAIDA_VAGA } from "@/lib/constants";
 import { contextoUnidadeDaSessao, podeVerUnidade } from "@/lib/unidadeAuth";
@@ -45,10 +46,14 @@ export default async function VagaDetalhePage({ params }: Props) {
   // Vaga de outra unidade responde igual a vaga inexistente (não confirma que o id existe).
   if (!vaga || !podeVerUnidade(ctx, vaga.unidade_id)) notFound();
 
+  // Estado da entrevista estruturada de cada candidatura da vaga (só o estado, em lote). Falhou = sem estado: botão padrão.
+  const estadoEntrevista = await mapEstadoEntrevistaPorCandidatura(supabase, (candidatosVaga ?? []).map((cv) => cv.id as string));
+  const candidatosComEstado = ((candidatosVaga ?? []) as CandidatoVaga[]).map((cv) => ({ ...cv, entrevista_status: estadoEntrevista.get(cv.id) }));
+
   return (
     <VagaDetalheClient
       vaga={vaga as Vaga}
-      candidatosVaga={(candidatosVaga ?? []) as CandidatoVaga[]}
+      candidatosVaga={candidatosComEstado}
       solicitacaoOriginal={solicitacaoVisivel(solicitacao as unknown as SolicitacaoOriginalDaVaga | null, (u) => podeVerUnidade(ctx, u))}
     />
   );

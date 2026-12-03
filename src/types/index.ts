@@ -273,6 +273,8 @@ export interface KanbanCard {
   resumo_profissional: string | null;
   created_at: string;
   candidato_created_at: string;
+  // Estado da entrevista estruturada (botão do card). Ausente = não foi possível saber: o card mostra o botão padrão.
+  entrevista_status?: "nenhuma" | "em_andamento" | "finalizada";
 }
 
 export interface Notificacao {
@@ -379,6 +381,8 @@ export interface MatchDetalhes {
 
 export interface CandidatoVaga {
   id: string;
+  // Estado da entrevista estruturada (botão da linha na tela da vaga). Ausente = não foi possível saber: botão padrão.
+  entrevista_status?: "nenhuma" | "em_andamento" | "finalizada";
   vaga_id: string;
   candidato_id: string;
   etapa: string | null;

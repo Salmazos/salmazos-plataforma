@@ -1667,4 +1667,119 @@ await ok(`relatório: nenhum dos ${relatoriosGerados.length} relatórios gerados
   for (const t of relatoriosGerados) assert.ok(!PROIBIDAS.test(t), t);
 });
 
+// ── Estado da entrevista no botão do card ────────────────────────────────────
+const ESTADO = await importar("src/lib/entrevistaEstado.ts");
+const DADOS = await importar("src/lib/entrevistaDados.ts");
+
+await ok("estado do card: nenhuma / só finalizada / só em andamento / finalizada + em andamento (em andamento manda) / status desconhecido ignorado", () => {
+  const f = (status: string, created_at: string) => ({ status, created_at });
+  assert.equal(ESTADO.escolherEstadoEntrevista([]), "nenhuma");
+  assert.equal(ESTADO.escolherEstadoEntrevista([f("finalizada", "2026-01-01")]), "finalizada");
+  assert.equal(ESTADO.escolherEstadoEntrevista([f("em_andamento", "2026-01-01")]), "em_andamento");
+  assert.equal(ESTADO.escolherEstadoEntrevista([f("finalizada", "2026-03-01"), f("em_andamento", "2026-01-01")]), "em_andamento");
+  assert.equal(ESTADO.escolherEstadoEntrevista([f("em_andamento", "2026-03-01"), f("finalizada", "2026-01-01")]), "em_andamento");
+  assert.equal(ESTADO.escolherEstadoEntrevista([f("cancelada", "2026-03-01")]), "nenhuma");
+  assert.equal(ESTADO.escolherEstadoEntrevista([f("cancelada", "2026-03-01"), f("finalizada", "2026-01-01")]), "finalizada");
+});
+
+await ok("estado do card: consulta em lote = UMA consulta para vários cards, só 3 colunas, id repetido uma vez, cada card com o seu estado", async () => {
+  const db = cenario();
+  const A = "dddddddd-0000-4000-8000-0000000000a1", B = "dddddddd-0000-4000-8000-0000000000a2", C = "dddddddd-0000-4000-8000-0000000000a3", D = "dddddddd-0000-4000-8000-0000000000a4";
+  db.tabelas.entrevistas_candidato = [
+    { id: "e1", candidato_id: CAND, candidato_vaga_id: A, status: "finalizada", created_at: "2026-02-01T10:00:00Z", resumo_ia: "SEGREDO" },
+    { id: "e2", candidato_id: CAND, candidato_vaga_id: B, status: "em_andamento", created_at: "2026-02-01T10:00:00Z" },
+    { id: "e3", candidato_id: CAND, candidato_vaga_id: B, status: "finalizada", created_at: "2026-03-01T10:00:00Z" },
+    { id: "e4", candidato_id: CAND, candidato_vaga_id: C, status: "em_andamento", created_at: "2026-02-01T10:00:00Z" },
+  ];
+  db.consultas.length = 0;
+  const mapa = await DADOS.mapEstadoEntrevistaPorCandidatura(createServiceClient(), [A, B, C, D, A]);
+  const selecoes = db.consultas.filter((c: { tabela: string; op: string }) => c.tabela === "entrevistas_candidato" && c.op === "select");
+  assert.equal(selecoes.length, 1, "uma consulta só, não uma por card");
+  assert.equal(db.consultas.length, 1, "nenhuma outra tabela foi consultada");
+  assert.deepEqual([...mapa.entries()], [[A, "finalizada"], [B, "em_andamento"], [C, "em_andamento"], [D, "nenhuma"]]);
+  assert.ok(!JSON.stringify([...mapa.values()]).includes("SEGREDO"), "só o estado sai, nunca o conteúdo");
+  db.consultas.length = 0;
+  assert.equal((await DADOS.mapEstadoEntrevistaPorCandidatura(createServiceClient(), [])).size, 0);
+  assert.equal(db.consultas.length, 0, "sem cards, nenhuma consulta");
+});
+
+await ok("estado do card: colunas pedidas são só candidato_vaga_id, status e created_at; acima de 150 candidaturas vira poucos lotes (nunca um por card)", async () => {
+  const pedidos: { colunas: string; ids: string[] }[] = [];
+  const falso = { from: (t: string) => { assert.equal(t, "entrevistas_candidato"); return { select: (colunas: string) => ({ in: async (col: string, ids: string[]) => { assert.equal(col, "candidato_vaga_id"); pedidos.push({ colunas, ids }); return { data: [], error: null }; } }) }; } };
+  const ids = Array.from({ length: 151 }, (_, i) => `cv-${i}`);
+  const mapa = await DADOS.mapEstadoEntrevistaPorCandidatura(falso as never, ids);
+  assert.equal(pedidos.length, 2, "151 candidaturas = 2 lotes, não 151 consultas");
+  assert.ok(pedidos.every((p) => p.colunas === "candidato_vaga_id, status, created_at"));
+  assert.equal(pedidos.reduce((s, p) => s + p.ids.length, 0), 151);
+  assert.equal(mapa.size, 151);
+  pedidos.length = 0;
+  await DADOS.mapEstadoEntrevistaPorCandidatura(falso as never, ids.slice(0, 150));
+  assert.equal(pedidos.length, 1, "até 150 candidaturas = exatamente uma consulta");
+});
+
+await ok("estado do card: consulta que falha (erro devolvido ou exceção) não derruba nada: mapa vazio e log só com o nome do erro", async () => {
+  const comErro = { from: () => ({ select: () => ({ in: async () => ({ data: null, error: { code: "57014", message: "falhou para cv-segredo-123 Fulano" } }) }) }) };
+  const quebra = { from: () => ({ select: () => ({ in: async () => { throw new TypeError("fetch failed cv-segredo-123"); } }) }) };
+  for (const svc of [comErro, quebra]) {
+    let mapa: Map<string, string> | undefined;
+    const logs = await comLogs(async () => { mapa = await DADOS.mapEstadoEntrevistaPorCandidatura(svc as never, ["cv-segredo-123", "cv-2"]); });
+    assert.equal(mapa?.size, 0, "sem estado: o card mostra o botão padrão");
+    assert.equal(ESTADO.estadoOuPadrao(mapa?.get("cv-2") as never), "nenhuma");
+    assert.equal(logs.length, 1);
+    assert.ok(!/cv-segredo-123|Fulano/.test(logs[0]), `log não leva id nem dado: ${logs[0]}`);
+    assert.match(logs[0], /57014|TypeError/);
+  }
+});
+
+await ok("estado do card: rótulos e cores dos 3 estados", () => {
+  assert.equal(ESTADO.ROTULO_BOTAO_ENTREVISTA.nenhuma, "📝 Entrevista estruturada");
+  assert.equal(ESTADO.ROTULO_BOTAO_ENTREVISTA.em_andamento, "📝 Entrevista em andamento · continuar");
+  assert.equal(ESTADO.ROTULO_BOTAO_ENTREVISTA.finalizada, "✅ Entrevista finalizada · ver relatório");
+  assert.match(ESTADO.CLASSE_BOTAO_ENTREVISTA.em_andamento, /orange/);
+  assert.match(ESTADO.CLASSE_BOTAO_ENTREVISTA.finalizada, /green/);
+  assert.equal(ESTADO.estadoOuPadrao(undefined), "nenhuma");
+  assert.equal(ESTADO.estadoOuPadrao("qualquer" as never), "nenhuma");
+  assert.equal(ESTADO.estadoOuPadrao("finalizada"), "finalizada");
+});
+
+await ok("janela: resposta do GET com erro de servidor = erro (nunca a tela de iniciar); em andamento manda; sem ela vale a finalizada mais recente; nada = Antes de começar", () => {
+  const e = (status: string, finalizada_em: string | null, created_at = "2026-01-01") => ({ status, finalizada_em, created_at });
+  const erroServidor = ESTADO.interpretarCargaEntrevista(false, { error: "Erro interno" });
+  assert.deepEqual(erroServidor, { erro: "Erro interno" });
+  assert.deepEqual(ESTADO.interpretarCargaEntrevista(false, null), { erro: ESTADO.MENSAGEM_ERRO_CARGA_ENTREVISTA });
+  assert.deepEqual(ESTADO.interpretarCargaEntrevista(true, { semData: 1 }), { erro: ESTADO.MENSAGEM_ERRO_CARGA_ENTREVISTA }, "corpo estranho não vira 'nenhuma entrevista'");
+  assert.deepEqual(ESTADO.interpretarCargaEntrevista(true, { data: [] }), { entrevista: null, estado: "nenhuma" });
+  const antiga = e("finalizada", "2026-02-01"), nova = e("finalizada", "2026-04-01"), aberta = e("em_andamento", null);
+  assert.deepEqual(ESTADO.interpretarCargaEntrevista(true, { data: [antiga, nova] }), { entrevista: nova, estado: "finalizada" });
+  assert.deepEqual(ESTADO.interpretarCargaEntrevista(true, { data: [nova, aberta, antiga] }), { entrevista: aberta, estado: "em_andamento" });
+});
+
+await ok("janela e telas: fonte do modal (erro sem 'Iniciar', Fazer nova entrevista, callback), do card, da tela da vaga e das duas páginas do servidor", () => {
+  const ler = (p: string) => readFileSync(p, "utf8");
+  const sem = (s: string) => s.replace(/^\s*\/\/.*$/gm, "");
+  const modal = ler("src/components/ModalEntrevistaEstruturada.tsx");
+  assert.match(modal, /interpretarCargaEntrevista/);
+  assert.match(modal, /falhouCarga/);
+  assert.match(modal, /Fazer nova entrevista/);
+  assert.match(modal, /Antes de começar/);
+  assert.equal((modal.match(/onEstadoMudou\?\.\(/g) ?? []).length >= 4, true, "carga, iniciar, continuar depois e finalizar avisam o card");
+  const trechoErro = modal.slice(modal.indexOf("falhouCarga ?"), modal.indexOf("Antes de começar"));
+  assert.ok(trechoErro.length > 0 && !/Iniciar entrevista/.test(trechoErro), "a tela de erro não tem o botão de iniciar");
+  for (const p of ["src/components/CandidatoCard.tsx", "src/components/VagaDetalheClient.tsx"]) {
+    const src = ler(p);
+    assert.match(src, /onEstadoMudou=\{setEstadoEntrevista\}/, p);
+    assert.match(src, /ROTULO_BOTAO_ENTREVISTA/, p);
+    assert.match(src, /CLASSE_BOTAO_ENTREVISTA/, p);
+  }
+  for (const p of ["src/app/painel/page.tsx", "src/app/painel/vagas/[id]/page.tsx"]) {
+    const src = sem(ler(p));
+    assert.equal((src.match(/mapEstadoEntrevistaPorCandidatura\(/g) ?? []).length, 1, `${p}: uma chamada em lote`);
+    assert.ok(!/entrevistas_candidato|entrevista_respostas/.test(src), `${p}: nenhuma consulta de entrevista dentro do map dos cards`);
+  }
+  // Portal do cliente não recebe o estado nem usa a função em lote.
+  for (const p of ["src/app/portal/(app)/candidato/[id]/page.tsx", "src/lib/entrevistaPortal.ts"]) {
+    assert.ok(!/entrevista_status|mapEstadoEntrevistaPorCandidatura/.test(ler(p)), p);
+  }
+});
+
 console.log(`\n${n} verificações OK`);

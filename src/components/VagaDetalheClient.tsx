@@ -24,6 +24,7 @@ import { MOTIVOS_REPROVACAO_CLIENTE } from "@/lib/motivos-reprovacao";
 import type { Vaga, CandidatoVaga, Candidato, MatchDetalhes } from "@/types";
 import { fundoSoLeitura } from "@/lib/fundoDaJanela";
 import ModalEntrevistaEstruturada from "@/components/ModalEntrevistaEstruturada";
+import { CLASSE_BOTAO_ENTREVISTA, ROTULO_BOTAO_ENTREVISTA_CURTO, estadoOuPadrao, type EntrevistaStatusCard } from "@/lib/entrevistaEstado";
 
 type HistoricoModalidade = {
   id: string;
@@ -1000,6 +1001,8 @@ function CandidatoVagaRow({
   const [tooltipRetencaoVisivel, setTooltipRetencaoVisivel] = useState(false);
   const [modalEntrevistaSalmazos, setModalEntrevistaSalmazos] = useState(false);
   const [modalEntrevistaEstruturada, setModalEntrevistaEstruturada] = useState(false);
+  // Estado da entrevista no botão: vem do servidor e se atualiza quando a janela avisa (sem recarregar a página).
+  const [estadoEntrevista, setEstadoEntrevista] = useState<EntrevistaStatusCard>(estadoOuPadrao(cv.entrevista_status));
   const [modalMotivoCliente, setModalMotivoCliente] = useState(false);
 
   const etapaInfo = getEtapaInfo(etapa);
@@ -1261,9 +1264,9 @@ function CandidatoVagaRow({
         {etapa === "entrevista_salmazos" && (
           <button
             onClick={() => setModalEntrevistaEstruturada(true)}
-            className="text-xs px-2 py-0.5 border border-[#FFB800] text-gray-800 bg-[#FFF8E1] rounded-md hover:bg-[#FFEFB3] transition-colors font-medium"
+            className={`text-xs px-2 py-0.5 rounded-md transition-colors font-medium ${CLASSE_BOTAO_ENTREVISTA[estadoEntrevista]}`}
           >
-            {"📝"} Entrevista
+            {ROTULO_BOTAO_ENTREVISTA_CURTO[estadoEntrevista]}
           </button>
         )}
         {c && (
@@ -1309,6 +1312,7 @@ function CandidatoVagaRow({
       candidatoNome={c?.nome_completo ?? ""}
       vagaTitulo={vagaTitulo}
       onClose={() => setModalEntrevistaEstruturada(false)}
+      onEstadoMudou={setEstadoEntrevista}
     />
 
     <ModalMotivoEtapa

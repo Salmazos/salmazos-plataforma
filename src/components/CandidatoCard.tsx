@@ -16,6 +16,7 @@ import { Pencil } from "lucide-react";
 import { horaEntrevistaReal, dataEntrevistaParaCliente } from "@/lib/horaEntrevista";
 import { fundoDeFormulario } from "@/lib/fundoDaJanela";
 import ModalEntrevistaEstruturada from "@/components/ModalEntrevistaEstruturada";
+import { CLASSE_BOTAO_ENTREVISTA, ROTULO_BOTAO_ENTREVISTA, estadoOuPadrao, type EntrevistaStatusCard } from "@/lib/entrevistaEstado";
 
 type Analista = { id: string; nome_completo: string; email: string };
 
@@ -49,6 +50,8 @@ export default function CandidatoCard({ card, onMover, onVoltar, movendo }: Prop
   const [analistas, setAnalistas] = useState<Analista[]>([]);
   const [modalEntrevistaSalmazos, setModalEntrevistaSalmazos] = useState(false);
   const [modalEntrevistaEstruturada, setModalEntrevistaEstruturada] = useState(false);
+  // Estado da entrevista no botão: começa pelo que o servidor mandou e se atualiza sozinho quando a janela avisa (sem recarregar a página).
+  const [estadoEntrevista, setEstadoEntrevista] = useState<EntrevistaStatusCard>(estadoOuPadrao(card.entrevista_status));
   const usuario = useUsuarioLogado();
   const [modalMotivo, setModalMotivo] = useState<{ etapa: string; tipo: "motivo_interno" | "motivo_cliente" } | null>(null);
   const [modalRemarcar, setModalRemarcar] = useState(false);
@@ -265,9 +268,9 @@ export default function CandidatoCard({ card, onMover, onVoltar, movendo }: Prop
         {card.etapa === "entrevista_salmazos" && (
           <button
             onClick={() => setModalEntrevistaEstruturada(true)}
-            className="w-full text-xs py-1 px-2 mb-1.5 border border-[#FFB800] text-gray-800 bg-[#FFF8E1] rounded-md hover:bg-[#FFEFB3] transition-colors font-medium"
+            className={`w-full text-xs py-1 px-2 mb-1.5 rounded-md transition-colors font-medium ${CLASSE_BOTAO_ENTREVISTA[estadoEntrevista]}`}
           >
-            {"📝"} Entrevista estruturada
+            {ROTULO_BOTAO_ENTREVISTA[estadoEntrevista]}
           </button>
         )}
 
@@ -335,6 +338,7 @@ export default function CandidatoCard({ card, onMover, onVoltar, movendo }: Prop
         candidatoNome={card.nome_completo}
         vagaTitulo={card.vaga_titulo}
         onClose={() => setModalEntrevistaEstruturada(false)}
+        onEstadoMudou={setEstadoEntrevista}
       />
 
       <ModalMotivoEtapa

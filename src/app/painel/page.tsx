@@ -4,6 +4,7 @@ import { contextoUnidadeDaSessao } from "@/lib/unidadeAuth";
 import PainelLayout from "@/components/PainelLayout";
 import type { KanbanCard } from "@/types";
 import { ETAPAS_KANBAN_VISIVEIS } from "@/lib/constants";
+import { mapEstadoEntrevistaPorCandidatura } from "@/lib/entrevistaDados";
 import { mapTipoServicoPorCandidatura, mapEncaminhamentoAgendamentoPorCandidatura } from "@/lib/tipoServicoVigente";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +52,9 @@ export default async function PainelPage() {
   const candidatoIds = Array.from(new Set((cvData ?? []).map((cv: any) => cv.candidatos.id)));
   const tipoServicoPorCandidatura = await mapTipoServicoPorCandidatura(supabase, candidatoIds);
   const agendamentoPorCandidatura = await mapEncaminhamentoAgendamentoPorCandidatura(supabase, candidatoIds);
+  // Estado da entrevista estruturada de cada candidatura (só o estado, em lote). Se a consulta falhar, vem vazio e o card mostra o botão padrão.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const estadoEntrevista = await mapEstadoEntrevistaPorCandidatura(supabase, (cvData ?? []).map((cv: any) => cv.id as string));
 
   const cards: KanbanCard[] = ((cvData ?? []) as unknown as {
     id: string;
@@ -110,6 +114,7 @@ export default async function PainelPage() {
     resumo_profissional: cv.candidatos.resumo_profissional,
     created_at: cv.created_at,
     candidato_created_at: cv.candidatos.created_at,
+    entrevista_status: estadoEntrevista.get(cv.id),
   }));
 
   // ── Auth + role ───────────────────────────────────────────────

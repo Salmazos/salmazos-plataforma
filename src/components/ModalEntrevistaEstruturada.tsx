@@ -5,6 +5,7 @@ import { fundoDeFormulario } from "@/lib/fundoDaJanela";
 import { TEXTO_CIENTE_CANDIDATO, contarSemResposta, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
 import EntrevistaCampos, { corpoPatch, valoresIniciais, valoresExperienciasIniciais, type ValoresEntrevista, type ValoresExperiencias } from "@/components/EntrevistaCampos";
 import CopiarRelatorio from "@/components/CopiarRelatorio";
+import { interpretarCargaEntrevista, type EntrevistaStatusCard } from "@/lib/entrevistaEstado";
 import EntrevistaExperiencias, { adicionarExperiencia, removerExperiencia, valorVazioExperiencia } from "@/components/EntrevistaExperiencias";
 
 interface EntrevistaApi {
@@ -21,13 +22,20 @@ interface Props {
   candidatoNome: string;
   vagaTitulo: string;
   onClose: () => void;
+  // Avisa o card (sem recarregar a página) quando o estado da entrevista muda: ao iniciar, ao sair com "Continuar depois" e ao finalizar.
+  onEstadoMudou?: (estado: EntrevistaStatusCard) => void;
 }
 
 const rotulo: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: "#6B7280", textTransform: "uppercase", letterSpacing: "0.05em" };
 
-export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome, vagaTitulo, onClose }: Props) {
+export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome, vagaTitulo, onClose, onEstadoMudou }: Props) {
   const [carregando, setCarregando] = useState(true);
   const [entrevista, setEntrevista] = useState<EntrevistaApi | null>(null);
+  // Falha ao carregar: mostra o erro e NÃO a tela de iniciar (iniciar uma nova às cegas poderia duplicar uma entrevista que já existe).
+  const [falhouCarga, setFalhouCarga] = useState(false);
+  // Entrevista finalizada que estava na tela quando o analista pediu "Fazer nova entrevista" (o "Cancelar" volta para ela).
+  const [anterior, setAnterior] = useState<EntrevistaApi | null>(null);
+  const [tentativa, setTentativa] = useState(0);
   const [ciente, setCiente] = useState(false);
   const [valores, setValores] = useState<ValoresEntrevista>({});
   const [valoresExp, setValoresExp] = useState<ValoresExperiencias>({});
@@ -47,16 +55,19 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
 
   useEffect(() => {
     if (!isOpen) return;
-    setCarregando(true); setEntrevista(null); setCiente(false); setErro(""); setResumoFalhou(false);
+    setCarregando(true); setEntrevista(null); setAnterior(null); setCiente(false); setErro(""); setFalhouCarga(false); setResumoFalhou(false);
     fetch(`/api/candidatos-vagas/${cvId}/entrevista`)
-      .then((r) => r.json())
-      .then((j) => {
-        const aberta = (j.data ?? []).find((e: EntrevistaApi) => e.status === "em_andamento") as EntrevistaApi | undefined;
-        if (aberta) aplicarEntrevista(aberta);
+      .then(async (r) => {
+        const carga = interpretarCargaEntrevista<EntrevistaApi>(r.ok, await r.json().catch(() => ({})));
+        if ("erro" in carga) throw new Error(carga.erro);
+        if (carga.entrevista) aplicarEntrevista(carga.entrevista);
+        onEstadoMudou?.(carga.estado);
       })
-      .catch(() => setErro("Não foi possível carregar a entrevista."))
+      .catch((e: unknown) => { setFalhouCarga(true); setErro(e instanceof Error && e.message ? e.message : "Não foi possível carregar a entrevista."); })
       .finally(() => setCarregando(false));
-  }, [isOpen, cvId]);
+    // onEstadoMudou muda a cada render do card: de propósito fora das dependências (só a abertura e a candidatura recarregam).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, cvId, tentativa]);
 
   const salvar = useCallback(async (id: string, v: ValoresEntrevista, ve: ValoresExperiencias) => {
     const res = await fetch(`/api/entrevistas/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpoPatch(v, ve)) });
@@ -116,7 +127,19 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
       const j = await res.json();
       if (!res.ok) { setErro(j.error ?? "Não foi possível iniciar."); return; }
       aplicarEntrevista(j.data);
+      setAnterior(null);
+      onEstadoMudou?.("em_andamento");
     } finally { setOcupado(false); }
+  };
+
+  const fazerNova = () => {
+    if (!entrevista) return;
+    setAnterior(entrevista); setEntrevista(null); setCiente(false); setErro(""); setResumoFalhou(false);
+  };
+
+  const cancelarNova = () => {
+    if (anterior) { aplicarEntrevista(anterior); setAnterior(null); return; }
+    onClose();
   };
 
   const finalizar = async () => {
@@ -133,6 +156,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
       const j = await res.json();
       if (!res.ok) { setErro(j.error ?? "Não foi possível finalizar."); return; }
       setEntrevista(j.data); setResumoFalhou(j.resumo_ok === false);
+      onEstadoMudou?.("finalizada");
     } finally { setOcupado(false); }
   };
 
@@ -143,6 +167,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
       timer.current = null;
       if (entrevista && entrevista.status === "em_andamento") await salvar(entrevista.id, ultimos.current, ultimosExp.current);
     }
+    if (entrevista?.status === "em_andamento") onEstadoMudou?.("em_andamento");
     onClose();
   };
 
@@ -170,6 +195,11 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
 
         {carregando ? (
           <p style={{ fontSize: 13, color: "#6B7280" }}>Carregando…</p>
+        ) : falhouCarga ? (
+          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 12 }}>
+            <button onClick={onClose} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Fechar</button>
+            <button onClick={() => setTentativa((t) => t + 1)} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#FFB800", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>Tentar de novo</button>
+          </div>
         ) : !entrevista ? (
           <>
             <p style={{ ...rotulo, marginBottom: 8 }}>Antes de começar</p>
@@ -178,7 +208,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
               <span style={{ fontSize: 13, color: "#78350F", lineHeight: 1.5, fontWeight: 600 }}>{TEXTO_CIENTE_CANDIDATO}</span>
             </label>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
-              <button onClick={onClose} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Cancelar</button>
+              <button onClick={cancelarNova} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Cancelar</button>
               <button onClick={iniciar} disabled={!ciente || ocupado} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#FFB800", fontSize: 13, fontWeight: 700, cursor: "pointer", opacity: !ciente || ocupado ? 0.5 : 1 }}>
                 Iniciar entrevista
               </button>
@@ -203,6 +233,9 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
               {resumoFalhou && <button onClick={gerarResumo} disabled={ocupado} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Gerar relatório de novo</button>}
               <button onClick={onClose} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#FFB800", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>Fechar</button>
+            </div>
+            <div style={{ marginTop: 14, borderTop: "1px solid #F3F4F6", paddingTop: 10, textAlign: "left" }}>
+              <button onClick={fazerNova} disabled={ocupado} style={{ border: "none", background: "none", color: "#6B7280", cursor: "pointer", textDecoration: "underline", fontSize: 12 }}>Fazer nova entrevista</button>
             </div>
           </>
         ) : (
