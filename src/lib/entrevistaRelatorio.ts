@@ -25,13 +25,19 @@ export interface DadosRelatorio {
 }
 
 // Um parágrafo do relatório. `fatos`: o que a IA recebe (strings finais, já filtradas). `literais`: trechos que o texto narrado TEM de repetir
-// exatamente (datas, tempo, remuneração, empresa, cargo, nome). `fixo`: o texto que vale sem IA.
+// exatamente (datas, tempo, remuneração, empresa, cargo, nome). `fixo`: o texto que vale sem IA. `instrucoes`: avisos extras para a IA neste bloco
+// (não são fatos: as negações delas não entram na conta da validação).
 export interface BlocoRelatorio {
   id: string;
   fatos: string[];
   literais: string[];
   fixo: string;
+  instrucoes?: string[];
 }
+
+// A pergunta de saúde junta duas coisas (problema de saúde E medicação). "Sim" não diz nada sobre cada uma separada: a IA só pode usar o detalhe.
+export const INSTRUCAO_SAUDE_COMBINADA =
+  "Não afirme, nem negue, separadamente se a pessoa usa medicação ou se tem problema de saúde além do que o detalhe diz. Use só o detalhe.";
 
 export const ID_ABERTURA = "abertura";
 export const ID_RESIDENCIA_FORMACAO = "residencia_formacao";
@@ -82,6 +88,7 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
   const fatos: string[] = [];
   const partes: string[] = [];
   const frases: string[] = [];
+  const instrucoes: string[] = [];
   if (nomeLimpo) fatos.push(`Nome: ${nomeLimpo}`);
 
   const idade = m.get("idade")?.texto;
@@ -114,15 +121,18 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
   }
   const saude = m.get("saude_medicacao");
   if (saude && saude.sim != null) {
+    // Não: as duas negações são fato (a pessoa respondeu Não à pergunta combinada). Sim: o fato NÃO traz negação nenhuma e a IA só pode usar o detalhe.
     if (saude.sim === false) {
-      fatos.push("Saúde e medicação: não possui problemas de saúde e não faz uso de medicação controlada");
+      fatos.push("Informou que não possui problemas de saúde e não faz uso de medicação controlada.");
       frases.push("Informou que não possui problemas de saúde e não faz uso de medicação controlada.");
     } else if (saude.texto) {
-      fatos.push(`Saúde e medicação: informou problema de saúde ou uso de medicação controlada, detalhe: ${semPontoFinal(saude.texto)}`);
+      fatos.push(`Respondeu SIM à pergunta combinada sobre problema de saúde ou uso de medicação controlada. Detalhe informado: ${semPontoFinal(saude.texto)}.`);
       frases.push(`Informou problema de saúde ou uso de medicação controlada: ${semPontoFinal(saude.texto)}.`);
+      instrucoes.push(INSTRUCAO_SAUDE_COMBINADA);
     } else {
-      fatos.push("Saúde e medicação: informou problema de saúde ou uso de medicação controlada");
-      frases.push("Informou problema de saúde ou uso de medicação controlada.");
+      fatos.push("Respondeu SIM à pergunta combinada sobre problema de saúde ou uso de medicação controlada, sem detalhar.");
+      frases.push("Informou problema de saúde ou uso de medicação controlada, sem detalhar.");
+      instrucoes.push(INSTRUCAO_SAUDE_COMBINADA);
     }
   }
   const cirurgia = m.get("cirurgia_recente");
@@ -149,7 +159,7 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
   if (fatos.length === 0) return null;
   const corpo = [...(nomeLimpo ? [nomeLimpo] : []), ...partes];
   const inicio = corpo.length > 0 ? `${maiuscula(corpo.join(", "))}.` : "";
-  return { id: ID_ABERTURA, fatos, literais: nomeLimpo ? [nomeLimpo] : [], fixo: [inicio, ...frases].filter(Boolean).join(" ") };
+  return { id: ID_ABERTURA, fatos, literais: nomeLimpo ? [nomeLimpo] : [], fixo: [inicio, ...frases].filter(Boolean).join(" "), ...(instrucoes.length > 0 ? { instrucoes } : {}) };
 }
 
 function blocoResidenciaFormacao(m: Map<string, Resp>): BlocoRelatorio | null {

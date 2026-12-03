@@ -99,6 +99,7 @@ async function entrevistaPreenchida(db: any) {
 
 // ── Ajudantes do relatório ───────────────────────────────────────────────────
 const REL = await importar("src/lib/entrevistaRelatorio.ts");
+const LIB_REL = REL;
 const PER = await importar("src/lib/entrevistaPeriodo.ts");
 const RIA = await importar("src/lib/entrevistaRelatorioIa.ts");
 const EXP_COLECAO = await importar("src/app/api/entrevistas/[id]/experiencias/route.ts");
@@ -504,7 +505,7 @@ await ok("relatório: abertura e frases soltas — fuma, idade, filhos, saúde, 
   assert.equal(filhos({ sim: true }), "Ana, possui filhos.");
   const saude = (v: { sim?: boolean | null; texto?: string | null }) => montar({ nome: "Ana", respostas: [R("saude_medicacao", "sim_nao_texto", v)] });
   assert.equal(saude({ sim: true, texto: "diabetes" }), "Ana. Informou problema de saúde ou uso de medicação controlada: diabetes.");
-  assert.equal(saude({ sim: true }), "Ana. Informou problema de saúde ou uso de medicação controlada.");
+  assert.equal(saude({ sim: true }), "Ana. Informou problema de saúde ou uso de medicação controlada, sem detalhar.");
   const soltas = (rs: any[]) => montar({ nome: "Ana", respostas: rs });
   assert.equal(soltas([R("cirurgia_recente", "sim_nao_texto", { sim: false })]), "Ana. Informou que não fez cirurgia recente.");
   assert.equal(soltas([R("cirurgia_recente", "sim_nao_texto", { sim: true, texto: "apendicite em 2025" })]), "Ana. Informou que fez cirurgia recente: apendicite em 2025.");
@@ -728,8 +729,10 @@ await ok("IA: recebe os FATOS de cada parágrafo (nome incluído), um bloco por 
   const bloco = (bid: string) => entrada.blocos.find((b: { id: string }) => b.id === bid).fatos;
   assert.deepEqual(bloco("abertura"), [
     "Nome: Fulano ZZTEST da Silva", "Idade: 28 anos", "Estado civil: casado", "Vícios: é fumante",
-    "Saúde e medicação: informou problema de saúde ou uso de medicação controlada, detalhe: hipertensão",
+    "Respondeu SIM à pergunta combinada sobre problema de saúde ou uso de medicação controlada. Detalhe informado: hipertensão.",
   ]);
+  assert.deepEqual(entrada.blocos.find((b: { id: string }) => b.id === "abertura").instrucoes, [LIB_REL.INSTRUCAO_SAUDE_COMBINADA], "a pergunta combinada leva a instrução extra");
+  assert.equal(entrada.blocos.find((b: { id: string }) => b.id === "exp_1").instrucoes, undefined);
   assert.deepEqual(bloco("sem_registro_e_carteira"), ["Trabalho sem registro (diária ou freelancer): sim, detalhe: Diária de pedreiro"]);
   assert.deepEqual(bloco("exp_1"), [
     "Empresa: Metalúrgica Acme", "Cargo: Operador de máquinas", "Período: de 14/03/2022 a 18/07/2025", "Tempo na empresa: 3 anos e 4 meses",
@@ -1780,6 +1783,109 @@ await ok("ciência do candidato: o texto avisa que a IA recebe as informações 
   const db = cenarioRelatorio();
   await iniciar(db);
   assert.equal(db.tabelas.entrevistas_candidato[0].ciente_texto, t, "a rota grava o texto do servidor");
+});
+
+// ── Negação inventada pela IA ────────────────────────────────────────────────
+const NEGACAO_PALAVRAS = /\b(nao|nem|nunca|nenhum|nenhuma|nenhuns|nenhumas|jamais|sem)\b/g;
+const negacoesDe = (t: string) => (LIB.normalizarParaRegras(t).match(NEGACAO_PALAVRAS) ?? []).length;
+const blocoDe = (id: string, respostas: any[], experiencias: any[] = []) => REL.montarBlocos({ nome: "Ana Souza", cargoVaga: null, respostas, experiencias }).blocos.find((b: any) => b.id === id);
+const validar = (b: any, t: string) => RIA.validarNarracoes([b], JSON.stringify({ [b.id]: t })).recusas.map((r: any) => r.motivo);
+
+await ok("negação: o caso real (Sim + 'pressão alta controlada', a IA escreve 'e não faz uso de medicação controlada') REPROVA e a abertura usa o texto fixo; os outros blocos seguem narrados", async () => {
+  const db = cenarioRelatorio();
+  db.tabelas.candidatos[0].nome_completo = "Fulano ZZTEST da Silva";
+  const id = await entrevistaPreenchida(db);
+  await chamar(ENTREVISTA.PATCH, { metodo: "PATCH", params: { id }, corpo: corpoRespostas(db, { saude_medicacao: { sim: true, texto: "pressão alta controlada" } }) });
+  const inventado = "Fulano ZZTEST da Silva, 28 anos, casado, é fumante. Informou que possui problema de saúde, apresentando pressão alta controlada, e não faz uso de medicação controlada.";
+  respostaIa = (e) => { const o = JSON.parse(narracao(e)); if (o.abertura) o.abertura = inventado; return JSON.stringify(o); };
+  const logs = await comLogs(async () => { assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } })).corpo.resumo_ok, true); });
+  const texto = conferir(db.tabelas.entrevistas_candidato[0].resumo_ia);
+  assert.ok(texto.includes("Informou problema de saúde ou uso de medicação controlada: pressão alta controlada."), "texto fixo de reserva");
+  assert.ok(!/não faz uso/i.test(texto), "a negação inventada não chega ao relatório");
+  assert.ok(texto.includes("NARRADO CNH: possui, B."), "o outro bloco segue narrado");
+  assert.deepEqual(logs.map((l) => l.replace(/^\[entrevistaRelatorio\] narração recusada \(tentativa (\d)\), bloco (\w+), regra: /, "$1 $2 ")), ["1 abertura negacao_nova", "2 abertura negacao_nova"]);
+  assert.ok(logs.every((l) => !/pressão|Fulano|medicação/i.test(l)), "log sem conteúdo");
+  const enviado = JSON.parse(chamadasIa[0].corpo);
+  const ab = JSON.parse(enviado.messages[0].content).blocos.find((b: any) => b.id === "abertura");
+  assert.ok(ab.fatos.includes("Respondeu SIM à pergunta combinada sobre problema de saúde ou uso de medicação controlada. Detalhe informado: pressão alta controlada."));
+  assert.deepEqual(ab.instrucoes, ["Não afirme, nem negue, separadamente se a pessoa usa medicação ou se tem problema de saúde além do que o detalhe diz. Use só o detalhe."]);
+});
+
+await ok("negação: resposta Sim com detalhe e Sim sem detalhe — o fato não tem negação nenhuma (só 'sem detalhar'), com a instrução; a validação direta barra a negação inventada", () => {
+  const comDetalhe = blocoDe("abertura", [R("saude_medicacao", "sim_nao_texto", { sim: true, texto: "pressão alta controlada" })]);
+  assert.equal(negacoesDe(comDetalhe.fatos.join(" ")), 0, "Sim + detalhe: nenhuma negação nos fatos");
+  assert.equal(comDetalhe.fixo, "Ana Souza. Informou problema de saúde ou uso de medicação controlada: pressão alta controlada.");
+  assert.deepEqual(comDetalhe.instrucoes, [REL.INSTRUCAO_SAUDE_COMBINADA]);
+  assert.deepEqual(validar(comDetalhe, "Ana Souza informou que possui problema de saúde, apresentando pressão alta controlada, e não faz uso de medicação controlada."), ["negacao_nova"]);
+  assert.deepEqual(validar(comDetalhe, "Ana Souza informou problema de saúde ou uso de medicação controlada, com pressão alta controlada."), [], "só o detalhe: aceito");
+  const semDetalhe = blocoDe("abertura", [R("saude_medicacao", "sim_nao_texto", { sim: true })]);
+  assert.deepEqual(semDetalhe.fatos, ["Nome: Ana Souza", "Respondeu SIM à pergunta combinada sobre problema de saúde ou uso de medicação controlada, sem detalhar."]);
+  assert.equal(semDetalhe.fixo, "Ana Souza. Informou problema de saúde ou uso de medicação controlada, sem detalhar.");
+  assert.deepEqual(semDetalhe.instrucoes, [REL.INSTRUCAO_SAUDE_COMBINADA]);
+  assert.deepEqual(validar(semDetalhe, "Ana Souza respondeu sim à pergunta sobre problema de saúde ou uso de medicação controlada, sem detalhar."), [], "o 'sem' do fato permite um 'sem'");
+  assert.deepEqual(validar(semDetalhe, "Ana Souza respondeu sim à pergunta sobre problema de saúde ou uso de medicação controlada, sem detalhar, e não faz uso de remédio."), ["negacao_nova"]);
+});
+
+await ok("negação: resposta Não — 'não possui problemas de saúde e não faz uso de medicação controlada' é ACEITA (as duas negações são fato); uma terceira reprova", () => {
+  const nao = blocoDe("abertura", [R("saude_medicacao", "sim_nao_texto", { sim: false })]);
+  assert.deepEqual(nao.fatos, ["Nome: Ana Souza", "Informou que não possui problemas de saúde e não faz uso de medicação controlada."]);
+  assert.equal(nao.instrucoes, undefined, "Não: sem instrução extra");
+  assert.equal(nao.fixo, "Ana Souza. Informou que não possui problemas de saúde e não faz uso de medicação controlada.");
+  assert.deepEqual(validar(nao, "Ana Souza informou que não possui problemas de saúde e não faz uso de medicação controlada."), []);
+  assert.deepEqual(validar(nao, "Ana Souza contou que não tem problemas de saúde e não toma medicação controlada."), ["negacao_uso"], "mesma contagem, mas 'não toma' não está nos fatos (só 'não faz uso')");
+  assert.deepEqual(validar(nao, "Ana Souza informou que não possui problemas de saúde e não faz o uso de medicação controlada."), [], "'faz o uso' e 'faz uso' são a mesma negação");
+  assert.deepEqual(validar(nao, "Ana Souza informou que não possui problemas de saúde, não faz uso de medicação controlada e não possui vícios."), ["negacao_nova"], "negação a mais");
+});
+
+await ok("negação: 'sem registro' nos fatos permite um 'sem'; um 'sem' a mais reprova", () => {
+  const b = blocoDe("sem_registro_e_carteira", [R("trabalho_sem_registro", "sim_nao_texto", { sim: true, texto: "realiza entregas pelo Mercado Livre" })]);
+  assert.equal(negacoesDe(b.fatos.join(" ")), 1, "só o 'sem' do próprio rótulo do fato");
+  assert.deepEqual(validar(b, "Relatou que realiza entregas pelo Mercado Livre, atuando sem registro em carteira."), []);
+  assert.deepEqual(validar(b, "Relatou que realiza entregas pelo Mercado Livre, atuando sem registro em carteira e sem folga."), ["negacao_nova"]);
+  assert.deepEqual(validar(b, "Relatou que realiza entregas pelo Mercado Livre, atuando sem registro em carteira e nunca folga."), ["negacao_nova"]);
+});
+
+await ok("negação: 'não faz uso', 'não usa', 'não toma' inventados reprovam em qualquer bloco; se os fatos já trazem essa negação exata, passa", () => {
+  const exp = blocoDe("exp_1", [], [X("x", { empresa: "Acme", cargo: "Auxiliar", atividades: "Limpeza geral" })]);
+  const base = "Trabalhou na empresa Acme como Auxiliar. Suas atividades envolviam a limpeza geral";
+  assert.deepEqual(validar(exp, `${base}.`), []);
+  for (const inventada of ["e não faz uso de EPI", "e não usa uniforme", "e não toma café", "e nunca usa luvas", "sem treinamento"]) {
+    assert.deepEqual(validar(exp, `${base} ${inventada}.`), ["negacao_nova"], inventada);
+  }
+  // Com 1 negação já nos fatos o contador não reprova ("não usa" no lugar da mesma negação): a regra do "não faz uso/usa/toma" reprova.
+  const comNeg = blocoDe("exp_1", [], [X("y", { empresa: "Acme", cargo: "Auxiliar", atividades: "Limpeza geral, não parava" })]);
+  assert.deepEqual(validar(comNeg, `${base}, e não usa luvas.`), ["negacao_uso"], "mesma contagem, mas o 'não usa' é inventado");
+  assert.deepEqual(validar(comNeg, `${base}, e não parava.`), [], "a negação que estava nos fatos passa");
+  const comUso = blocoDe("exp_1", [], [X("z", { empresa: "Acme", cargo: "Auxiliar", atividades: "Limpeza geral, não usa luvas" })]);
+  assert.deepEqual(validar(comUso, `${base}, e não usa luvas.`), [], "o fato digitado já diz 'não usa'");
+  const cnh = blocoDe("cnh_veiculo", [R("cnh", "sim_nao_texto", { sim: true, texto: "B" })]);
+  assert.deepEqual(validar(cnh, "Possui CNH B e não possui veículo próprio."), ["negacao_nova"], "veículo não foi respondido: a IA não pode negar");
+  assert.deepEqual(validar(cnh, "Possui CNH B."), []);
+});
+
+await ok("negação: respostas Sim (cirurgia, filhos, CNH, trabalho sem registro) geram fatos sem negação; só o Não traz negação (e é fato)", () => {
+  const sim = [
+    ["abertura", R("cirurgia_recente", "sim_nao_texto", { sim: true, texto: "apendicite" })],
+    ["abertura", R("filhos", "sim_nao_texto", { sim: true, texto: "2" })],
+    ["cnh_veiculo", R("cnh", "sim_nao_texto", { sim: true, texto: "B" })],
+    ["cnh_veiculo", R("veiculo_proprio", "sim_nao", { sim: true })],
+  ] as const;
+  for (const [id, r] of sim) assert.equal(negacoesDe(blocoDe(id, [r]).fatos.join(" ")), 0, `${r.chave}: Sim sem negação`);
+  assert.equal(negacoesDe(blocoDe("sem_registro_e_carteira", [R("trabalho_sem_registro", "sim_nao_texto", { sim: true })]).fatos.join(" ")), 1, "só o 'sem' do rótulo");
+  for (const [id, r] of [["abertura", R("cirurgia_recente", "sim_nao_texto", { sim: false })], ["abertura", R("filhos", "sim_nao_texto", { sim: false })], ["cnh_veiculo", R("cnh", "sim_nao_texto", { sim: false })]] as const) {
+    assert.ok(negacoesDe(blocoDe(id, [r]).fatos.join(" ")) >= 1, `${r.chave}: Não é negação-fato`);
+  }
+  // A IA não consegue criar negação em cima de um Sim: cirurgia Sim + "não fez outras" reprova.
+  const cir = blocoDe("abertura", [R("cirurgia_recente", "sim_nao_texto", { sim: true, texto: "apendicite em 2024" })]);
+  assert.deepEqual(validar(cir, "Ana Souza informou que fez cirurgia recente, de apendicite em 2024, e não fez outras."), ["negacao_nova"]);
+  assert.deepEqual(validar(cir, "Ana Souza informou que fez cirurgia recente, de apendicite em 2024."), []);
+});
+
+await ok("negação: o prompt e o aviso de reforço trazem a regra nova, palavra por palavra", () => {
+  const regra = "Nunca afirme que a pessoa NÃO faz, NÃO tem ou NÃO possui algo se os fatos não disserem isso explicitamente com a palavra 'não' ou 'sem'. Uma resposta 'Sim' a uma pergunta que junta duas coisas não diz nada sobre cada coisa separada: use apenas o detalhe informado, sem completar o que faltou.";
+  assert.equal(RIA.REGRA_NEGACAO, regra);
+  assert.ok(RIA.SISTEMA_NARRACAO.includes(regra));
+  assert.ok(RIA.AVISO_REFORCO_NARRACAO.includes(regra));
 });
 
 // ── Estado da entrevista no botão do card ────────────────────────────────────

@@ -5,21 +5,26 @@
 import { normalizarParaRegras, regraViolada } from "@/lib/entrevistaEstruturada";
 import type { BlocoRelatorio } from "@/lib/entrevistaRelatorio";
 
+// Regra contra negação inventada (caso real: "Sim, pressão alta controlada" virou "e NÃO faz uso de medicação"). Vale no prompt e no aviso de reforço.
+export const REGRA_NEGACAO =
+  "Nunca afirme que a pessoa NÃO faz, NÃO tem ou NÃO possui algo se os fatos não disserem isso explicitamente com a palavra 'não' ou 'sem'. Uma resposta 'Sim' a uma pergunta que junta duas coisas não diz nada sobre cada coisa separada: use apenas o detalhe informado, sem completar o que faltou.";
+
 export const SISTEMA_NARRACAO =
   'Você redige o relatório de uma entrevista feita por um analista de RH. Escreva em português do Brasil, em terceira pessoa, com a voz natural e fluida de quem conversou com a pessoa, sem tom de formulário, sem barras ("/") e sem dois-pontos desnecessários. Use frases completas e variadas.\n' +
   'Para o que a pessoa declarou, use verbos de relato como "informou que", "relatou que" e "contou que", variando; não repita o mesmo verbo em todas as frases.\n' +
   'Use SOMENTE os fatos recebidos. Não acrescente nenhum fato, número, data, valor, empresa, cargo, cidade, atividade, motivo ou adjetivo que não esteja nos fatos. Não omita nenhum fato recebido (saúde, medicação, cirurgia e filhos incluídos). Você pode corrigir ortografia, acentuação e maiúsculas das palavras digitadas (por exemplo, "visicula" para "vesícula"), sem mudar o sentido.\n' +
   'Datas, períodos, tempo na empresa, remuneração e nomes de empresas devem aparecer exatamente como recebidos.\n' +
   'Não avalie a pessoa, não opine e não conclua nada (nada de "perfil", "adequado", "ideal", "estável", "recomendo" ou "nota"). Não interprete o motivo da saída. Nunca use "o candidato" nem "a candidata": use o nome na primeira menção e, depois, repita o nome ou reescreva a frase de forma neutra (os fatos não trazem o gênero, então não use "ela" nem "ele"). Não flexione gênero por conta própria: o estado civil fica como foi digitado.\n' +
+  REGRA_NEGACAO + '\n' +
   'Estrutura: cada bloco é UM parágrafo, em uma única linha de texto. "abertura" é um parágrafo; "residencia_formacao" e "sem_registro_e_carteira" são parágrafos curtos; cada "exp_N" é um parágrafo que começa no estilo "Trabalhou na empresa X como Y …" (padrão da Salmazos), com o período e o tempo na empresa quando houver, as atividades em linguagem profissional, e a remuneração e o motivo da saída em frases naturais ("A remuneração era de …", "Saiu da empresa por …" ou "O motivo da saída foi …"); "cnh_veiculo" é uma frase.\n' +
   'Exemplo do tom desejado (não copie os fatos): "Informou que não possui problemas de saúde, não faz uso de medicação controlada e não possui vícios." e "Trabalhou na empresa Covolan Indústria Têxtil Ltda, no período de 02/10/2024 a 12/08/2025, no cargo de Tecelão III. Suas atividades envolviam a operação e o monitoramento de teares industriais. A remuneração mensal era de R$ 3.500,00. Saiu da empresa por motivos pessoais."\n' +
   'Responda APENAS com JSON no formato {"<id do bloco>": "<texto do parágrafo>"}, com todos os ids recebidos e nenhum a mais.';
 
 export const AVISO_REFORCO_NARRACAO =
-  'ATENÇÃO: a versão anterior destes blocos foi recusada. Reescreva usando EXATAMENTE os mesmos números, datas, valores, tempo, nomes de empresa e cargo dos fatos, sem acrescentar nenhuma palavra com inicial maiúscula que não esteja nos fatos, sem "ela" nem "ele", sem "candidato" nem "candidata" e sem nenhuma avaliação.';
+  'ATENÇÃO: a versão anterior destes blocos foi recusada. Reescreva usando EXATAMENTE os mesmos números, datas, valores, tempo, nomes de empresa e cargo dos fatos, sem acrescentar nenhuma palavra com inicial maiúscula que não esteja nos fatos, sem "ela" nem "ele", sem "candidato" nem "candidata" e sem nenhuma avaliação. ' + REGRA_NEGACAO;
 
-export function montarEntradaIa(blocos: BlocoRelatorio[]): { blocos: { id: string; fatos: string[] }[] } {
-  return { blocos: blocos.map((b) => ({ id: b.id, fatos: b.fatos })) };
+export function montarEntradaIa(blocos: BlocoRelatorio[]): { blocos: { id: string; fatos: string[]; instrucoes?: string[] }[] } {
+  return { blocos: blocos.map((b) => ({ id: b.id, fatos: b.fatos, ...(b.instrucoes && b.instrucoes.length > 0 ? { instrucoes: b.instrucoes } : {}) })) };
 }
 
 const numeros = (t: string) => new Set(t.match(/\d+/g) ?? []);
@@ -34,6 +39,16 @@ const PROIBIDAS: { nome: string; padrao: RegExp }[] = [
   { nome: "bebida", padrao: /\b(bebe|bebem|bebida|bebidas|alcool|alcoolic[oa]s?|alcoolismo|etilismo|etilista)\b/ },
   { nome: "genero_pronome", padrao: /\b(ela|ele|elas|eles|dela|dele|delas|deles)\b/ },
 ];
+
+// Negação: o texto narrado NÃO pode ter mais palavras de negação do que os fatos do bloco (cada "não"/"sem" a mais é uma afirmação que ninguém fez),
+// nem trazer "não faz uso", "não usa" ou "não toma" se os fatos não trazem exatamente essa negação. Texto normalizado (minúsculas, sem acento).
+// As instruções extras do bloco não são fato e não entram na conta.
+const NEGACAO = /\b(nao|nem|nunca|nenhum|nenhuma|nenhuns|nenhumas|jamais|sem)\b/g;
+const NEGACAO_DE_USO = /\bnao\s+(?:(?:faz|fazia)\s+(?:o\s+)?uso|usa|usava|toma|tomava)\b/g;
+const contarNegacoes = (normalizado: string) => (normalizado.match(NEGACAO) ?? []).length;
+// "não faz o uso" = "não faz uso"; "não usava" = "não usa": cada negação de uso do texto tem que existir IGUAL nos fatos.
+const negacoesDeUso = (normalizado: string) =>
+  (normalizado.match(NEGACAO_DE_USO) ?? []).map((m) => m.replace(/\s+/g, " ").replace("fazia", "faz").replace("faz o uso", "faz uso").replace("usava", "usa").replace("tomava", "toma"));
 
 // Palavras comuns que podem aparecer com inicial maiúscula fora do começo da frase sem serem "nome novo".
 const FUNCIONAIS = new Set(["a", "o", "as", "os", "um", "uma", "de", "da", "do", "das", "dos", "em", "no", "na", "nos", "nas", "por", "para", "com", "sem", "e", "ou", "que", "se", "ao", "aos", "ate"]);
@@ -77,6 +92,9 @@ export function motivoReprovacao(bloco: BlocoRelatorio, texto: string): string |
   const t = semAcento(texto);
   if (bloco.literais.some((l) => !t.includes(semAcento(l)))) return "literal_ausente";
   const f = semAcento(fatos);
+  if (contarNegacoes(t) > contarNegacoes(f)) return "negacao_nova";
+  const usoNosFatos = negacoesDeUso(f);
+  if (negacoesDeUso(t).some((n) => !usoNosFatos.includes(n))) return "negacao_uso";
   for (const p of PROIBIDAS) if (p.padrao.test(t) && !p.padrao.test(f)) return p.nome;
   const regra = regraViolada(texto);
   if (regra && !regraViolada(fatos)) return regra;
