@@ -1,4 +1,4 @@
-// Entrevista estruturada: roteiro editável (só diretoria), início com ciência do candidato, snapshot das perguntas, respostas, resumo de IA só com o que o
+// Entrevista estruturada: roteiro editável (só diretoria), início direto nas perguntas (sem ciência do candidato), snapshot das perguntas, respostas, resumo de IA só com o que o
 // cliente pode ver, edição depois de finalizar (auditada) e portal sem nenhuma resposta interna. Banco em memória (harness-mot): RLS e privilégios da
 // migration NÃO são exercitados aqui, só o texto do SQL. A "IA" é um fetch falso: nenhuma chamada real, nenhum custo. O roteiro de teste é lido da
 // PRÓPRIA migration (o que o banco vai ter de verdade).
@@ -88,7 +88,7 @@ const corpoRespostas = (db: any, valores: Record<string, { sim?: boolean | null;
 });
 async function iniciar(db: any, quem = "ana") {
   logar(db, quem);
-  return chamar(POR_CV.POST, { metodo: "POST", params: { id: CV1 }, corpo: { ciente_candidato: true } });
+  return chamar(POR_CV.POST, { metodo: "POST", params: { id: CV1 }, corpo: {} });
 }
 // Entrevista completa: idade, fuma (sim), bebe (sim, "socialmente" — interna), saúde (sim, "hipertensão"), CNH (sim, "B").
 async function entrevistaPreenchida(db: any) {
@@ -202,8 +202,7 @@ await ok("puras: formatar resposta, fumante só se visível, filtro de visibilid
   assert.equal(LIB.resumoViolaRegras("Recomendo a contratação do candidato."), true);
   assert.equal(LIB.resumoViolaRegras("Nota 8 para o candidato."), true);
   assert.equal(LIB.resumoViolaRegras("Tem 28 anos, é casado e possui CNH categoria B."), false);
-  assert.match(LIB.TEXTO_CIENTE_CANDIDATO, /COMPARTILHADAS COM O CLIENTE/);
-  assert.match(LIB.TEXTO_CIENTE_CANDIDATO, /saúde/);
+  assert.equal(LIB.TEXTO_CIENTE_CANDIDATO, undefined, "o texto de ciência saiu do código");
 });
 
 // ── 3. Roteiro (diretoria) ───────────────────────────────────────────────────
@@ -267,14 +266,14 @@ await ok("roteiro: diretoria inclui (visível por padrão, no fim), edita, desat
 });
 
 // ── 4. Iniciar ───────────────────────────────────────────────────────────────
-await ok("iniciar: sem a ciência do candidato NÃO começa; com ela, grava o texto exato do servidor e copia as 12 perguntas ativas", async () => {
+await ok("iniciar: começa SEM exigir ciência (corpo vazio) e grava ciente_candidato=false, texto e data nulos, mesmo que o navegador mande 'ciente_candidato: true'; copia as 12 perguntas ativas", async () => {
   const db = cenario();
   logar(db, "ana");
-  for (const corpo of [{}, { ciente_candidato: false }, { ciente_candidato: "sim" }]) {
-    const r = await chamar(POR_CV.POST, { metodo: "POST", params: { id: CV1 }, corpo });
-    assert.equal(r.status, 400, JSON.stringify(corpo));
-  }
-  assert.equal(db.tabelas.entrevistas_candidato.length, 0);
+  const forcado = await chamar(POR_CV.POST, { metodo: "POST", params: { id: CV1 }, corpo: { ciente_candidato: true, ciente_texto: "inventado", ciente_em: "2020-01-01T00:00:00Z" } });
+  assert.equal(forcado.status, 201, "corpo com campos de ciência é ignorado, não rejeitado");
+  assert.equal(db.tabelas.entrevistas_candidato.length, 1);
+  assert.equal(db.tabelas.entrevistas_candidato[0].ciente_candidato, false, "nunca grava ciência que ninguém confirmou");
+  db.tabelas.entrevistas_candidato.length = 0; db.tabelas.entrevista_respostas.length = 0;
 
   const r = await iniciar(db);
   assert.equal(r.status, 201);
@@ -282,9 +281,9 @@ await ok("iniciar: sem a ciência do candidato NÃO começa; com ela, grava o te
   assert.equal(e.candidato_id, CAND);
   assert.equal(e.candidato_vaga_id, CV1);
   assert.equal(e.status, "em_andamento");
-  assert.equal(e.ciente_candidato, true);
-  assert.equal(e.ciente_texto, LIB.TEXTO_CIENTE_CANDIDATO, "o texto gravado é o do servidor");
-  assert.ok(e.ciente_em);
+  assert.equal(e.ciente_candidato, false);
+  assert.equal(e.ciente_texto, null);
+  assert.equal(e.ciente_em, null);
   assert.equal(e.iniciada_por, "u-ana");
   assert.equal(e.iniciada_por_nome, "Nome u-ana");
   assert.equal(db.tabelas.entrevista_respostas.length, 12);
@@ -318,7 +317,7 @@ await ok("iniciar: roteiro vazio recusa; candidatura inexistente 404; quem inici
   assert.equal((await iniciar(db)).status, 400);
   db.tabelas.entrevista_perguntas.forEach((p: any) => { p.ativo = true; });
   logar(db, "ana");
-  assert.equal((await chamar(POR_CV.POST, { metodo: "POST", params: { id: "00000000-0000-4000-8000-0000000000ff" }, corpo: { ciente_candidato: true } })).status, 404);
+  assert.equal((await chamar(POR_CV.POST, { metodo: "POST", params: { id: "00000000-0000-4000-8000-0000000000ff" }, corpo: {} })).status, 404);
   for (const quem of ["ana", "sup1", "dir"]) {
     const d = cenario();
     assert.equal((await iniciar(d, quem)).status, 201, quem);
@@ -329,7 +328,7 @@ await ok("acesso: outra unidade → 404; usuário do portal → 403; sem sessão
   const db = cenario();
   const id = await entrevistaPreenchida(db);
   const alvos: [string, () => Promise<{ status: number }>][] = [
-    ["iniciar", () => chamar(POR_CV.POST, { metodo: "POST", params: { id: CV1 }, corpo: { ciente_candidato: true } })],
+    ["iniciar", () => chamar(POR_CV.POST, { metodo: "POST", params: { id: CV1 }, corpo: {} })],
     ["listar por candidatura", () => chamar(POR_CV.GET, { params: { id: CV1 } })],
     ["ler", () => chamar(ENTREVISTA.GET, { params: { id } })],
     ["salvar", () => chamar(ENTREVISTA.PATCH, { metodo: "PATCH", params: { id }, corpo: corpoRespostas(db, { idade: { texto: "99" } }) })],
@@ -1258,20 +1257,41 @@ await ok("fonte: cada rota tem o seu gate; FK explícita; IA sem serviço novo; 
   assert.match(ler("src/components/CandidatoPerfilTabs.tsx"), /EntrevistaPerfil/);
   assert.match(ler("src/components/SidebarMenu.tsx"), /entrevista-roteiro-config[^\n]*requireFullAccess: true/);
   assert.match(ler("src/app/painel/entrevista-roteiro-config/page.tsx"), /PAPEIS_FULL_ACCESS/);
-  assert.match(ler("src/components/ModalEntrevistaEstruturada.tsx"), /TEXTO_CIENTE_CANDIDATO/);
+  assert.match(ler("src/components/ModalEntrevistaEstruturada.tsx"), /criarEntrevista/);
 });
 
 // ── 12. Experiências profissionais ───────────────────────────────────────────
-await ok("experiências: o texto da ciência cita as experiências profissionais e o motivo de saída (e é o que o servidor grava)", async () => {
-  assert.match(LIB.TEXTO_CIENTE_CANDIDATO, /experiências profissionais/);
-  assert.match(LIB.TEXTO_CIENTE_CANDIDATO, /motivo de saída/);
-  assert.match(LIB.TEXTO_CIENTE_CANDIDATO, /COMPARTILHADAS COM O CLIENTE/);
-  assert.match(LIB.TEXTO_CIENTE_CANDIDATO, /relatório/);
-  assert.match(LIB.TEXTO_CIENTE_CANDIDATO, /inteligência artificial/);
-  assert.ok(!/resumo/i.test(LIB.TEXTO_CIENTE_CANDIDATO), "o texto não fala mais em resumo");
+await ok("sem ciência: a tela abre direto nas perguntas (sem aviso, caixinha ou botão travado), nenhum código grava ciente_candidato=true, e a entrevista antiga com ciência continua lida", async () => {
+  const modal = readFileSync("src/components/ModalEntrevistaEstruturada.tsx", "utf8");
+  for (const proibido of [/Antes de começar/, /type="checkbox"/, /TEXTO_CIENTE/, /ciente_candidato/, /Iniciar entrevista/, /setCiente/]) assert.ok(!proibido.test(modal), String(proibido));
+  assert.match(modal, /Tentar de novo/);
+  assert.match(modal, /Fazer nova entrevista/);
+  assert.match(modal, /CopiarRelatorio/);
+  assert.match(modal, /body: "\{\}"/);
+  assert.ok(!/TEXTO_CIENTE_CANDIDATO/.test(readFileSync("src/lib/entrevistaEstruturada.ts", "utf8")));
+  const rota = readFileSync("src/app/api/candidatos-vagas/[id]/entrevista/route.ts", "utf8");
+  assert.ok(!/ciente_candidato:\s*true/.test(rota), "a rota não grava true");
+  assert.match(rota, /ciente_candidato: false,\s+ciente_texto: null,\s+ciente_em: null/);
+  const schemas = readFileSync("src/lib/schemas.ts", "utf8");
+  assert.ok(!/ciente_candidato:\s*true/.test(schemas));
+  assert.match(schemas, /entrevistaIniciarSchema = z\.object\(\{\}\);/);
+  const perfil = readFileSync("src/components/EntrevistaPerfil.tsx", "utf8");
+  assert.match(perfil, /\{e\.ciente_em \? .* : ""\}/, "o perfil só fala de ciência quando há registro");
+
+  // Entrevista antiga (com ciência gravada) continua sendo lida igualzinho.
   const db = cenario();
-  await iniciar(db);
-  assert.equal(db.tabelas.entrevistas_candidato[0].ciente_texto, LIB.TEXTO_CIENTE_CANDIDATO);
+  logar(db, "ana");
+  db.tabelas.entrevistas_candidato.push({
+    id: "ffffffff-0000-4000-8000-0000000000a1", candidato_id: CAND, candidato_vaga_id: CV1, status: "finalizada",
+    ciente_candidato: true, ciente_texto: "Texto antigo de ciência", ciente_em: "2026-10-01T10:00:00Z", finalizada_em: "2026-10-01T11:00:00Z", resumo_ia: "Relatório antigo.",
+    created_at: "2026-10-01T10:00:00Z",
+  });
+  const lida = await chamar(POR_CV.GET, { params: { id: CV1 } });
+  assert.equal(lida.status, 200);
+  assert.equal(lida.corpo.data[0].ciente_candidato, true);
+  assert.equal(lida.corpo.data[0].ciente_texto, "Texto antigo de ciência");
+  assert.equal(lida.corpo.data[0].ciente_em, "2026-10-01T10:00:00Z");
+  assert.equal(lida.corpo.data[0].resumo_ia, "Relatório antigo.");
 });
 
 await ok("experiências: adicionar cria linha vazia no fim, ordem crescente; a leitura devolve as experiências ao analista (inclusive em branco)", async () => {
@@ -1873,15 +1893,11 @@ await ok("layout do Tecelão pela rota: com a IA FORA DO AR o relatório sai com
   }
 });
 
-await ok("ciência do candidato: o texto avisa que a IA recebe as informações e o nome para redigir o relatório (sem as perguntas internas); só entrevistas novas gravam o novo texto", async () => {
-  const t: string = LIB.TEXTO_CIENTE_CANDIDATO;
-  assert.match(t, /COMPARTILHADAS COM O CLIENTE/);
-  assert.match(t, /redigido com apoio de inteligência artificial, que receberá essas informações, junto com o nome do candidato, para escrever o texto \(também sem as perguntas internas\)/);
-  assert.match(t, /exceto as perguntas marcadas como internas/);
-  assert.ok(!/resumo/i.test(t));
+await ok("entrevista nova do cenário do relatório também nasce sem ciência (nenhum caminho grava 'true' sozinho)", async () => {
   const db = cenarioRelatorio();
   await iniciar(db);
-  assert.equal(db.tabelas.entrevistas_candidato[0].ciente_texto, t, "a rota grava o texto do servidor");
+  const e = db.tabelas.entrevistas_candidato[0];
+  assert.deepEqual([e.ciente_candidato, e.ciente_texto, e.ciente_em], [false, null, null]);
 });
 
 // ── Negação inventada pela IA ────────────────────────────────────────────────
@@ -2180,7 +2196,7 @@ await ok("estado do card: rótulos e cores dos 3 estados", () => {
   assert.equal(ESTADO.estadoOuPadrao("finalizada"), "finalizada");
 });
 
-await ok("janela: resposta do GET com erro de servidor = erro (nunca a tela de iniciar); em andamento manda; sem ela vale a finalizada mais recente; nada = Antes de começar", () => {
+await ok("janela: resposta do GET com erro de servidor = erro (nunca a tela de iniciar); em andamento manda; sem ela vale a finalizada mais recente; nada = cria a entrevista e abre direto nas perguntas", () => {
   const e = (status: string, finalizada_em: string | null, created_at = "2026-01-01") => ({ status, finalizada_em, created_at });
   const erroServidor = ESTADO.interpretarCargaEntrevista(false, { error: "Erro interno" });
   assert.deepEqual(erroServidor, { erro: "Erro interno" });
@@ -2199,10 +2215,11 @@ await ok("janela e telas: fonte do modal (erro sem 'Iniciar', Fazer nova entrevi
   assert.match(modal, /interpretarCargaEntrevista/);
   assert.match(modal, /falhouCarga/);
   assert.match(modal, /Fazer nova entrevista/);
-  assert.match(modal, /Antes de começar/);
+  assert.ok(!/Antes de começar/.test(modal), "sem aviso de ciência");
   assert.equal((modal.match(/onEstadoMudou\?\.\(/g) ?? []).length >= 4, true, "carga, iniciar, continuar depois e finalizar avisam o card");
-  const trechoErro = modal.slice(modal.indexOf("falhouCarga ?"), modal.indexOf("Antes de começar"));
-  assert.ok(trechoErro.length > 0 && !/Iniciar entrevista/.test(trechoErro), "a tela de erro não tem o botão de iniciar");
+  const trechoErro = modal.slice(modal.indexOf("falhouCarga ? ("), modal.indexOf("finalizada ? ("));
+  assert.match(trechoErro, /Tentar de novo/);
+  assert.ok(!/Iniciar entrevista|criarEntrevista/.test(trechoErro), "a tela de erro só recarrega (Tentar de novo); não cria entrevista sozinha");
   for (const p of ["src/components/CandidatoCard.tsx", "src/components/VagaDetalheClient.tsx"]) {
     const src = ler(p);
     assert.match(src, /onEstadoMudou=\{setEstadoEntrevista\}/, p);

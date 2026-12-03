@@ -1,0 +1,30 @@
+-- APLICADA em produção em 03/12/2026 pelo revisor, a pedido do Ölver. Não rodar de novo.
+--
+-- Entrevista estruturada: o aviso "Antes de começar" e a caixinha de ciência do candidato saem da tela (decisão do Ölver). A entrevista passa a começar
+-- direto nas perguntas, então a trava do banco que EXIGIA a ciência para criar a linha precisa sair.
+--   Remove só a CHECK  (ciente_candidato = true and ciente_texto is not null and ciente_em is not null)  de public.entrevistas_candidato.
+--   Como foi declarada sem nome, o Postgres a chamou de 'entrevistas_candidato_check'. A 'status_check' (status em_andamento/finalizada) NÃO é tocada.
+--   NÃO apaga colunas: ciente_candidato (default false), ciente_texto e ciente_em (nulos) continuam, e as entrevistas antigas mantêm o registro da ciência.
+--   Entrevistas novas nascem com ciente_candidato = false, ciente_texto = null, ciente_em = null (o código nunca grava "true" sozinho).
+--   Idempotente: "drop constraint if exists" roda duas vezes sem erro. Nada de dados é alterado. RLS e privilégios não mudam.
+--
+-- ANTES DE APLICAR (somente leitura): confirmar o nome da trava e que só ela fala de ciente_*:
+--   select conname, pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.entrevistas_candidato'::regclass and contype = 'c';
+--
+-- CHECAGEM DEPOIS DE APLICAR (o revisor), somente leitura:
+--   1) só a trava de status deve restar (nenhuma CHECK com ciente_*):
+--        select conname, pg_get_constraintdef(oid) from pg_constraint where conrelid = 'public.entrevistas_candidato'::regclass and contype = 'c';
+--   2) as colunas continuam, com os padrões (ciente_candidato default false; ciente_texto e ciente_em aceitam nulo):
+--        select column_name, is_nullable, column_default from information_schema.columns where table_schema = 'public' and table_name = 'entrevistas_candidato' and column_name like 'ciente%' order by column_name;
+--   3) as entrevistas antigas continuam com a ciência registrada (nada foi apagado):
+--        select count(*) from public.entrevistas_candidato where ciente_candidato = true;
+--
+-- COMO REVERTER (NOT VALID: não confere as linhas já existentes nem quebra as novas feitas sem ciência; só vale para linhas futuras se for validada
+-- depois, o que NÃO deve ser feito enquanto houver entrevista sem ciência):
+--   alter table public.entrevistas_candidato
+--     add constraint entrevistas_candidato_check
+--     check (ciente_candidato = true and ciente_texto is not null and ciente_em is not null) not valid;
+--   Atenção: com a constraint de volta, até uma constraint NOT VALID é conferida em todo INSERT/UPDATE novo, então a criação de entrevista sem ciência voltaria a falhar;
+--   reverter exige também voltar o código anterior.
+
+alter table public.entrevistas_candidato drop constraint if exists entrevistas_candidato_check;

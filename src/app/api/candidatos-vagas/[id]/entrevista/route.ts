@@ -3,7 +3,6 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { checarAcessoCandidatoVaga } from "@/lib/unidadeAuth";
 import { registrarAuditoria, resolverNomeUsuario } from "@/lib/audit";
 import { parseBody, entrevistaIniciarSchema } from "@/lib/schemas";
-import { TEXTO_CIENTE_CANDIDATO } from "@/lib/entrevistaEstruturada";
 import { COLUNAS_ENTREVISTA, anexarRespostas, carregarEntrevista, type EntrevistaLinha } from "@/lib/entrevistaDados";
 
 interface Params {
@@ -33,7 +32,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   }
 }
 
-// Inicia a entrevista: exige a ciência do candidato (o texto gravado é o do servidor) e copia o roteiro ATIVO como snapshot.
+// Inicia a entrevista (sem exigir ciência do candidato) e copia o roteiro ATIVO como snapshot.
 // Se já existe uma em andamento nesta candidatura, devolve ela em vez de abrir outra.
 export async function POST(request: NextRequest, { params }: Params) {
   try {
@@ -74,16 +73,16 @@ export async function POST(request: NextRequest, { params }: Params) {
     if (!perguntas || perguntas.length === 0) return NextResponse.json({ error: "O roteiro da entrevista está vazio." }, { status: 400 });
 
     const nome = await resolverNomeUsuario(user.id, user.email ?? null, svc);
-    const agora = new Date().toISOString();
     const { data: criada, error } = await svc
       .from("entrevistas_candidato")
       .insert({
         candidato_id: candidatoId,
         candidato_vaga_id: id,
         status: "em_andamento",
-        ciente_candidato: true,
-        ciente_texto: TEXTO_CIENTE_CANDIDATO,
-        ciente_em: agora,
+        // Sem aviso nem caixinha de ciência: nunca registrar "ciente" que ninguém confirmou. Entrevistas antigas mantêm o registro delas.
+        ciente_candidato: false,
+        ciente_texto: null,
+        ciente_em: null,
         iniciada_por: user.id,
         iniciada_por_nome: nome,
       })

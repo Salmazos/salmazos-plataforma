@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fundoDeFormulario } from "@/lib/fundoDaJanela";
-import { TEXTO_CIENTE_CANDIDATO, contarSemResposta, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
+import { contarSemResposta, type ExperienciaEntrevista, type RespostaEntrevista } from "@/lib/entrevistaEstruturada";
 import EntrevistaCampos, { corpoPatch, valoresIniciais, valoresExperienciasIniciais, type ValoresEntrevista, type ValoresExperiencias } from "@/components/EntrevistaCampos";
 import CopiarRelatorio from "@/components/CopiarRelatorio";
 import { interpretarCargaEntrevista, type EntrevistaStatusCard } from "@/lib/entrevistaEstado";
@@ -28,15 +28,20 @@ interface Props {
 
 const rotulo: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: "#6B7280", textTransform: "uppercase", letterSpacing: "0.05em" };
 
+// Cria (ou retoma a que já está em andamento) a entrevista da candidatura. Corpo vazio: nenhuma ciência é enviada nem gravada.
+async function criarEntrevista(cvId: string): Promise<EntrevistaApi> {
+  const res = await fetch(`/api/candidatos-vagas/${cvId}/entrevista`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || !j.data) throw new Error(j.error ?? "Não foi possível iniciar a entrevista.");
+  return j.data as EntrevistaApi;
+}
+
 export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome, vagaTitulo, onClose, onEstadoMudou }: Props) {
   const [carregando, setCarregando] = useState(true);
   const [entrevista, setEntrevista] = useState<EntrevistaApi | null>(null);
-  // Falha ao carregar: mostra o erro e NÃO a tela de iniciar (iniciar uma nova às cegas poderia duplicar uma entrevista que já existe).
+  // Falha ao carregar ou ao criar: mostra o erro com "Tentar de novo" (nunca cria uma entrevista às cegas por causa de erro: o servidor devolve a que já está em andamento).
   const [falhouCarga, setFalhouCarga] = useState(false);
-  // Entrevista finalizada que estava na tela quando o analista pediu "Fazer nova entrevista" (o "Cancelar" volta para ela).
-  const [anterior, setAnterior] = useState<EntrevistaApi | null>(null);
   const [tentativa, setTentativa] = useState(0);
-  const [ciente, setCiente] = useState(false);
   const [valores, setValores] = useState<ValoresEntrevista>({});
   const [valoresExp, setValoresExp] = useState<ValoresExperiencias>({});
   const [erro, setErro] = useState("");
@@ -55,13 +60,15 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
 
   useEffect(() => {
     if (!isOpen) return;
-    setCarregando(true); setEntrevista(null); setAnterior(null); setCiente(false); setErro(""); setFalhouCarga(false); setResumoFalhou(false);
+    setCarregando(true); setEntrevista(null); setErro(""); setFalhouCarga(false); setResumoFalhou(false);
     fetch(`/api/candidatos-vagas/${cvId}/entrevista`)
       .then(async (r) => {
         const carga = interpretarCargaEntrevista<EntrevistaApi>(r.ok, await r.json().catch(() => ({})));
         if ("erro" in carga) throw new Error(carga.erro);
-        if (carga.entrevista) aplicarEntrevista(carga.entrevista);
-        onEstadoMudou?.(carga.estado);
+        if (carga.entrevista) { aplicarEntrevista(carga.entrevista); onEstadoMudou?.(carga.estado); return; }
+        // Sem entrevista nesta candidatura: abre direto nas perguntas (sem aviso e sem caixinha de ciência).
+        aplicarEntrevista(await criarEntrevista(cvId));
+        onEstadoMudou?.("em_andamento");
       })
       .catch((e: unknown) => { setFalhouCarga(true); setErro(e instanceof Error && e.message ? e.message : "Não foi possível carregar a entrevista."); })
       .finally(() => setCarregando(false));
@@ -120,26 +127,17 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
     } finally { setOcupado(false); }
   };
 
-  const iniciar = async () => {
+  // Nova entrevista (a finalizada fica no histórico): pede confirmação porque agora cria direto, sem tela intermediária.
+  const fazerNova = async () => {
+    if (!entrevista || !window.confirm("Começar uma nova entrevista para esta candidatura? A anterior continua no histórico.")) return;
     setOcupado(true); setErro("");
     try {
-      const res = await fetch(`/api/candidatos-vagas/${cvId}/entrevista`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ciente_candidato: true }) });
-      const j = await res.json();
-      if (!res.ok) { setErro(j.error ?? "Não foi possível iniciar."); return; }
-      aplicarEntrevista(j.data);
-      setAnterior(null);
+      aplicarEntrevista(await criarEntrevista(cvId));
+      setResumoFalhou(false);
       onEstadoMudou?.("em_andamento");
+    } catch (e) {
+      setErro(e instanceof Error && e.message ? e.message : "Não foi possível iniciar a entrevista.");
     } finally { setOcupado(false); }
-  };
-
-  const fazerNova = () => {
-    if (!entrevista) return;
-    setAnterior(entrevista); setEntrevista(null); setCiente(false); setErro(""); setResumoFalhou(false);
-  };
-
-  const cancelarNova = () => {
-    if (anterior) { aplicarEntrevista(anterior); setAnterior(null); return; }
-    onClose();
   };
 
   const finalizar = async () => {
@@ -201,19 +199,7 @@ export default function ModalEntrevistaEstruturada({ isOpen, cvId, candidatoNome
             <button onClick={() => setTentativa((t) => t + 1)} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#FFB800", fontSize: 13, fontWeight: 700, cursor: "pointer" }}>Tentar de novo</button>
           </div>
         ) : !entrevista ? (
-          <>
-            <p style={{ ...rotulo, marginBottom: 8 }}>Antes de começar</p>
-            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 10, padding: "12px 14px", cursor: "pointer" }}>
-              <input type="checkbox" checked={ciente} onChange={(e) => setCiente(e.target.checked)} style={{ marginTop: 3 }} />
-              <span style={{ fontSize: 13, color: "#78350F", lineHeight: 1.5, fontWeight: 600 }}>{TEXTO_CIENTE_CANDIDATO}</span>
-            </label>
-            <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", marginTop: 18 }}>
-              <button onClick={cancelarNova} style={{ padding: "8px 18px", borderRadius: 8, border: "1px solid #E5E7EB", background: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Cancelar</button>
-              <button onClick={iniciar} disabled={!ciente || ocupado} style={{ padding: "8px 20px", borderRadius: 8, border: "none", background: "#FFB800", fontSize: 13, fontWeight: 700, cursor: "pointer", opacity: !ciente || ocupado ? 0.5 : 1 }}>
-                Iniciar entrevista
-              </button>
-            </div>
-          </>
+          <p style={{ fontSize: 13, color: "#6B7280" }}>Carregando…</p>
         ) : finalizada ? (
           <>
             <p style={{ ...rotulo, marginBottom: 6 }}>Entrevista finalizada</p>

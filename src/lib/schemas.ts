@@ -2196,8 +2196,8 @@ export const entrevistaPerguntaEditarSchema = z
   })
   .refine((v) => Object.keys(v).length > 0, "Nada para alterar.");
 export const entrevistaReordenarSchema = z.object({ ids: z.array(z.string().uuid()).min(1).max(100) });
-// A ciência do candidato é obrigatória para iniciar; o TEXTO gravado vem do servidor, não do navegador.
-export const entrevistaIniciarSchema = z.object({ ciente_candidato: z.literal(true, { message: "Confirme que o candidato foi informado." }) });
+// Iniciar a entrevista não exige mais ciência do candidato: o corpo é vazio e qualquer "ciente_candidato" enviado é descartado (nunca é gravado).
+export const entrevistaIniciarSchema = z.object({});
 const campoExperiencia = (campo: keyof typeof LIMITE_CAMPO_EXPERIENCIA) =>
   z.string().max(LIMITE_CAMPO_EXPERIENCIA[campo], "Texto muito longo.").nullable().optional();
 // Salva respostas e/ou experiências (edição por id; remover é a rota DELETE explícita, nunca por omissão aqui).

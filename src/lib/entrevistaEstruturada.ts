@@ -27,11 +27,6 @@ export interface RespostaEntrevista {
   resposta_texto: string | null;
 }
 
-// Texto EXATO mostrado ao analista e gravado em entrevistas_candidato.ciente_texto. É a rota (não o navegador) que grava este texto,
-// então o registro nunca depende do que o cliente HTTP mandou. Aguardando validação do jurídico: mudar aqui muda só as entrevistas novas.
-export const TEXTO_CIENTE_CANDIDATO =
-  "Informei ao candidato que as respostas desta entrevista, inclusive as sobre saúde, uso de medicação e cirurgia, e as informações sobre suas experiências profissionais (empresa, cargo, remuneração, atividades e motivo de saída), serão COMPARTILHADAS COM O CLIENTE da vaga (exceto as perguntas marcadas como internas), e que um relatório delas será redigido com apoio de inteligência artificial, que receberá essas informações, junto com o nome do candidato, para escrever o texto (também sem as perguntas internas). O candidato foi informado e concordou em prosseguir.";
-
 export const LIMITE_RESPOSTA_TEXTO = 1000;
 
 export function textoRespostaNormalizado(v: string | null | undefined): string | null {

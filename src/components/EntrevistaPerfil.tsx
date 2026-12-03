@@ -103,7 +103,7 @@ export default function EntrevistaPerfil({ candidatoId }: { candidatoId: string 
             <div>
               <p style={{ fontSize: 14, fontWeight: 700, color: "#111827", margin: 0 }}>Vaga: {e.vaga_titulo}</p>
               <p style={{ fontSize: 11, color: "#9CA3AF", margin: "2px 0 0" }}>
-                {e.status === "finalizada" ? `Finalizada em ${data(e.finalizada_em)}` : "Em andamento"} · por {e.iniciada_por_nome ?? "—"} · ciência do candidato em {data(e.ciente_em)}
+                {e.status === "finalizada" ? `Finalizada em ${data(e.finalizada_em)}` : "Em andamento"} · por {e.iniciada_por_nome ?? "—"}{e.ciente_em ? ` ·ciência do candidato em ${data(e.ciente_em)}` : ""}
               </p>
               {e.editada_em && <p style={{ fontSize: 11, color: "#9CA3AF", margin: "2px 0 0" }}>Editada por {e.editada_por_nome ?? "—"} em {data(e.editada_em)}</p>}
             </div>
