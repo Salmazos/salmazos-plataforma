@@ -75,5 +75,5 @@ export const CLAUSULAS_PADRAO_TS: Record<ChaveClausulaTs, string> = {
   faturamento: "O faturamento será feito por nota fiscal, com vencimento da fatura no 2º dia útil do mês subsequente ao da prestação dos serviços, ou conforme acordado entre as partes.",
   encargos: "Todos os Encargos Trabalhistas (INSS, FGTS, Férias, 13º Salário e demais) são de responsabilidade da Salmazos RH. Benefícios, uniformes, EPIs e equipamentos também, exceto os indicados nesta proposta como fornecidos pelo cliente.",
   cobertura: "Havendo falta, será feita a cobertura do profissional. Férias e eventuais afastamentos estão inclusos no valor.",
-  reajuste: "Haverá reajuste na data-base da categoria, de acordo com o dissídio ou a convenção coletiva.",
+  reajuste: "Haverá reajuste na data-base da categoria, de acordo com o dissídio ou a convenção coletiva. (Janeiro)",
 };

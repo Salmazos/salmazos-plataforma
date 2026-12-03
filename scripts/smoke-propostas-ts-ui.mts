@@ -695,7 +695,7 @@ await caso("DETALHE TS (rascunho, vendedor): postos, planilha com valores, condi
   assert.match(t, /Terceirização de Serviços/);
   assert.match(t, /Auxiliar de Limpeza/);
   assert.match(t, /limpeza geral/);
-  assert.match(t, /44h · 220 h\/mês/);
+  assert.match(t, /44h semanais · 220 h\/mês/);
   assert.match(t, /Valor estimado R\$\s?6\.965,05 \(calculado hoje\)/);
   assert.match(txt(porData(r, "data-total-mensal")[0]), reais(696505));
   assert.doesNotMatch(t, /Vencimento da fatura|Antecedência/);

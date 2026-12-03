@@ -8,7 +8,7 @@ import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from "pdf-lib
 import { extractTextItems, getDocumentProxy } from "unpdf";
 import { CW, ML, PW } from "@/lib/pdfWriter";
 import { dataPorExtenso, fraseDoServico, gerarPdfPropostaTs, tituloTs } from "@/lib/propostaPdfTs";
-import { clausulasDaPropostaTs, conteudoTsSchema, snapshotTsSchema, type SnapshotTs } from "@/lib/propostaTs";
+import { ESCALAS_TS, clausulasDaPropostaTs, conteudoTsSchema, snapshotTsSchema, type SnapshotTs } from "@/lib/propostaTs";
 import { CLAUSULAS_PADRAO_TS, TEXTO_INTRODUTORIO_PADRAO_TS } from "@/lib/propostaTexto";
 import { formatarCentavosBRL } from "@/lib/propostaMotCalculo";
 import { CONTEUDO_BELLA_VIDA, CONTEUDO_FLYNOW, CONTEUDO_LIMPEZA, posto, servico, snapshotExemplo } from "./fixtures-propostas-ts-pdf.mts";
@@ -106,7 +106,22 @@ await caso("CLÁUSULAS: introdução e as quatro padrão numeradas; cobertura de
   tem(sem.texto, "ZZTEST reajuste combinado.", "ZZTEST cláusula extra.");
   for (const n of ["1.1", "1.2", "1.3", "1.4"]) assert.ok(sem.itens.includes(n), n);
   assert.ok(!sem.itens.includes("1.5"));
+  assert.equal(CLAUSULAS_PADRAO_TS.reajuste, "Haverá reajuste na data-base da categoria, de acordo com o dissídio ou a convenção coletiva. (Janeiro)");
+  tem(ligada.texto.replace(/ /g, ""), "convençãocoletiva.(Janeiro)");
   assert.deepEqual(clausulasDaPropostaTs({ clausula_cobertura: false, clausulas_padrao: { faturamento: "  " } }), [CLAUSULAS_PADRAO_TS.faturamento, CLAUSULAS_PADRAO_TS.encargos, CLAUSULAS_PADRAO_TS.reajuste]);
+});
+
+await caso("ESCALA: sem detalhe digitado o PDF mostra o rótulo da lista (em todas as opções, sem estourar a coluna); com detalhe, sai o detalhe", async () => {
+  const comPosto = (extra: Record<string, unknown>) => snapshotExemplo({ ...CONTEUDO_LIMPEZA, servicos: [servico("Limpeza", [posto("Auxiliar", 183740, extra)])] });
+  for (const { codigo, rotulo } of ESCALAS_TS.filter((x) => x.codigo !== "outra")) {
+    const snap = comPosto({ escala: codigo });
+    // O rótulo quebra em várias linhas na coluna estreita: compara sem espaços.
+    tem((await ler(snap)).texto.replace(/ /g, ""), `Escala:${rotulo}`.replace(/ /g, ""));
+    await conferirGeometria(await gerar(snap), codigo);
+  }
+  const detalhado = await ler(comPosto({ escala: "12x36_noite", escala_texto: "ZZTEST turno" }));
+  tem(detalhado.texto, "ZZTEST turno");
+  naoTem(detalhado.texto, "12x36 - Noite");
 });
 
 await caso("TEXTOS PADRÃO: nenhum cita custo, ganho, margem, operação, insumos nem valores", () => {

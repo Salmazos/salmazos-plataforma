@@ -3,7 +3,7 @@
 import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { ROTULO_MODELO, ROTULO_SITUACAO, numeroComRevisao, type SituacaoProposta } from "@/lib/propostas";
-import { MSG_PDF_TS_INDISPONIVEL, PDF_TS_DISPONIVEL, type ConteudoTs } from "@/lib/propostaTs";
+import { MSG_PDF_TS_INDISPONIVEL, PDF_TS_DISPONIVEL, rotuloEscalaTs, type ConteudoTs } from "@/lib/propostaTs";
 import type { PlanilhaTsDetalhe } from "@/lib/propostaServico";
 import CamposPropostaTs, { bloqueioTs, camposTsDeProposta, conteudoTsDoForm, validadeTsDoForm, type CamposTsForm, type EstadoPreviaTs } from "@/components/propostas/CamposPropostaTs";
 import { PlanilhaTsView } from "@/components/propostas/PlanilhaTsView";
@@ -204,7 +204,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
                       <td style={{ padding: "4px 8px" }}>{primeira ? s.nome : ""}</td>
                       <td style={{ padding: "4px 8px" }}>{primeira ? s.descricao || "—" : ""}</td>
                       <td style={{ padding: "4px 8px" }}>{p?.funcao ?? "—"}</td>
-                      <td style={{ padding: "4px 8px" }}>{!p ? "Serviço fechado" : `${p.escala_texto || p.escala} · ${p.horas_mensais} h/mês`}</td>
+                      <td style={{ padding: "4px 8px" }}>{!p ? "Serviço fechado" : `${p.escala_texto || rotuloEscalaTs(p.escala)} · ${p.horas_mensais} h/mês`}</td>
                       <td style={{ padding: "4px 8px" }}>{p?.efetivos ?? "—"}</td>
                     </tr>
                   ))}

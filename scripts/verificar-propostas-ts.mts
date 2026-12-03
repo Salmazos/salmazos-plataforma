@@ -7,7 +7,7 @@ import {
   calcularPostoTs, calcularPropostaTs, calcularServicoTs, encargosTs, ganhoAplicadoTs, ganhoRealBp, parametrosTsValidos, precoDoCustoTs,
   type ParametrosTs, type PostoTsEntrada, type PostoTsCalculado,
 } from "@/lib/propostaTsCalculo";
-import { TEMPLATE_VERSAO_TS, conteudoTsSchema, montarSnapshotTs, parametrosTsCreateSchema, snapshotTsSchema } from "@/lib/propostaTs";
+import { ESCALAS_TS, TEMPLATE_VERSAO_TS, conteudoTsSchema, montarSnapshotTs, parametrosTsCreateSchema, snapshotTsSchema } from "@/lib/propostaTs";
 import { formatarCentavosBRL, formatarPercentualBp } from "@/lib/propostaMotCalculo";
 import { percentualParaBp } from "@/components/propostas/PercentuaisMotAdmin";
 
@@ -278,6 +278,19 @@ await caso("conteudoTsSchema recusa: serviço sem posto, salário 0, efetivos 0,
   assert.equal(conteudoTsSchema.safeParse({}).success, false);
 });
 
+await caso("ESCALAS: a lista na ordem do seletor, 'Outra' por último; todo código é aceito no posto (inclusive os antigos já gravados) e código inexistente é recusado", () => {
+  const codigos = ESCALAS_TS.map((e) => e.codigo as string);
+  assert.deepEqual(codigos, ["44h", "5x2", "6x1", "6x2", "12x36", "12x36_dia", "12x36_noite", "seg_sex", "seg_sab", "todos_dias", "seg_qui_sex_reduzida", "seg_sex_sab_reduzido", "horario_adm", "turno_fixo", "outra"]);
+  const com = (escala: string) => {
+    const c = conteudoAuxiliar();
+    primeiro(c).escala = escala;
+    if (escala === "outra") primeiro(c).escala_texto = "ZZTEST escala combinada";
+    return conteudoTsSchema.safeParse(c).success;
+  };
+  for (const codigo of [...codigos, "44h", "12x36", "5x2", "6x1", "outra"]) assert.equal(com(codigo), true, codigo);
+  for (const ruim of ["7x0", "12x36 - Noite", "a_combinar", "personalizado", ""]) assert.equal(com(ruim), false, ruim);
+});
+
 await caso("REFEIÇÃO POR DIA: 21,80 × 22 = 479,60 vira o mensal no custo (mesmo custo e preço de quem digita 479,60); dias padrão 22; o valor mensal que vier junto é descartado; o por dia fica no snapshot; proposta antiga (só mensal) segue igual; outros benefícios ignoram os campos", () => {
   const com = (beneficio: Record<string, unknown>) => ({ servicos: [{ modo: "postos", nome: "Limpeza", postos: [{ funcao: "Aux", escala: "44h", horas_mensais: 220, efetivos: 1, salario_centavos: 100000, beneficios: [beneficio] }] }] });
   const ler = (b: Record<string, unknown>) => conteudoTsSchema.parse(com(b)).servicos[0] as any;
@@ -353,7 +366,7 @@ await caso("as libs do TS não importam servidor, rede, banco, fs nem ambiente; 
   assert.deepEqual([...calculo.matchAll(/^import .* from "(.*)";$/gm)].map((m) => m[1]), ["@/lib/propostaMotCalculo"]);
   const ts = fs.readFileSync("src/lib/propostaTs.ts", "utf8");
   const imports = [...ts.matchAll(/from "([^"]+)";$/gm)].map((m) => m[1]);
-  for (const i of imports) assert.ok(["zod", "@/lib/propostaTexto", "@/lib/propostaClausulas", "@/lib/propostas", "@/lib/propostaMot", "@/lib/propostaMotCalculo", "@/lib/propostaTsCalculo"].includes(i), `import inesperado: ${i}`);
+  for (const i of imports) assert.ok(["zod", "@/lib/propostaTexto", "@/lib/propostaClausulas", "@/lib/propostas", "@/lib/propostaMot", "@/lib/propostaMotCalculo", "@/lib/propostaTsCalculo", "@/lib/jornadaTrabalho"].includes(i), `import inesperado: ${i}`);
   const semComentarios = (f: string) => f.split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n");
   for (const f of [semComentarios(calculo), semComentarios(ts)]) {
     assert.doesNotMatch(f, /process\.env|fetch\(|require\(|supabase|from "fs|from "node:/);

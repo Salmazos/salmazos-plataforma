@@ -5,7 +5,7 @@ import { PASSO_CAMPO, campo, desenharFaixaValor, linhasDoCampo } from "@/lib/pro
 import { ASSINATURA_MOT } from "@/lib/propostaMot";
 import { itensAdicionais } from "@/lib/propostaModelos";
 import { formatarCentavosBRL, valorPorExtensoBRL } from "@/lib/propostaMotCalculo";
-import { ESCALAS_TS, type SnapshotTs } from "@/lib/propostaTs";
+import { rotuloEscalaTs, type SnapshotTs } from "@/lib/propostaTs";
 import { paragrafosDesenhaveis, textoDesenhavel } from "@/lib/propostaTexto";
 import { numeroComRevisao } from "@/lib/propostas";
 import { ENDERECOS_RODAPE_PROPOSTA, PASTA_CABECALHO_PROPOSTA, PASTA_CLIENTES_PROPOSTA } from "@/lib/propostaAssets";
@@ -70,7 +70,7 @@ const itensDoPosto = (p: PostoSnap, prefixo: "adicional_" | "beneficio_") => p.l
 
 function celulasDoPosto(e: Escritor, p: PostoSnap): Linha[][] {
   const [cFuncao, , , cAdic, cBenef] = COLUNAS;
-  const escala = p.escala_texto ?? ESCALAS_TS.find((x) => x.codigo === p.escala)?.rotulo ?? p.escala;
+  const escala = p.escala_texto ?? rotuloEscalaTs(p.escala);
   const funcao = [...linhasDe(p.funcao, e.bold, cFuncao.w), ...linhasDe(`Escala: ${escala}`, e.regular, cFuncao.w), ...linhasDe(`Horas mensais: ${p.horas_mensais}`, e.regular, cFuncao.w)];
 
   const adicionais = itensDoPosto(p, "adicional_");

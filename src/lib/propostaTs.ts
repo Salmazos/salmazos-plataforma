@@ -1,6 +1,7 @@
 // Proposta de Terceirização de Serviços (TS): conteúdo editável, validação, constantes e snapshot da revisão.
 // Módulo sem imports de servidor: roda no client, no server e no harness. Não importa propostaModelos (que, na 2C, passa a despachar para cá), para não haver ciclo.
 import { z } from "zod";
+import { ROTULO_JORNADA } from "@/lib/jornadaTrabalho";
 import { CHAVES_CLAUSULAS_TS, CLAUSULAS_PADRAO_TS, TEXTO_INTRODUTORIO_PADRAO_TS, textoDesenhavel } from "@/lib/propostaTexto";
 import { MAX_CLAUSULAS_ADICIONAIS, MAX_SUPERVISAO_TECNICA, clausulaAdicional, supervisaoTecnicaSchema, textoSimples } from "@/lib/propostaClausulas";
 import { emailParaAssinatura } from "@/lib/propostas";
@@ -39,14 +40,26 @@ export const TITULO_TS = "PROPOSTA COMERCIAL: TERCEIRIZAÇÃO DE SERVIÇOS";
 export { TEXTO_INTRODUTORIO_PADRAO_TS };
 
 // ── Constantes de escalas e tipos ────────────────────────────────────────────────────────────────────────────────────────────────
+// Os códigos ficam gravados em propostas, revisões e modelos salvos: pode acrescentar e reordenar, nunca renomear nem remover.
 export const ESCALAS_TS = [
   { codigo: "44h", rotulo: "44h semanais" },
-  { codigo: "12x36", rotulo: "12x36" },
   { codigo: "5x2", rotulo: "5x2" },
   { codigo: "6x1", rotulo: "6x1" },
+  { codigo: "6x2", rotulo: "6x2" },
+  { codigo: "12x36", rotulo: "12x36" },
+  { codigo: "12x36_dia", rotulo: "12x36 - Dia" },
+  { codigo: "12x36_noite", rotulo: "12x36 - Noite" },
+  { codigo: "seg_sex", rotulo: "Segunda a sexta" },
+  { codigo: "seg_sab", rotulo: "Segunda a sábado" },
+  { codigo: "todos_dias", rotulo: "Todos os dias" },
+  { codigo: "seg_qui_sex_reduzida", rotulo: ROTULO_JORNADA.seg_qui_sex_reduzida },
+  { codigo: "seg_sex_sab_reduzido", rotulo: ROTULO_JORNADA.seg_sex_sab_reduzido },
+  { codigo: "horario_adm", rotulo: "Horário administrativo" },
+  { codigo: "turno_fixo", rotulo: "Turno fixo" },
   { codigo: "outra", rotulo: "Outra (descrever)" },
 ] as const;
 export const CODIGOS_ESCALA_TS = ESCALAS_TS.map((e) => e.codigo) as unknown as readonly [string, ...string[]];
+export const rotuloEscalaTs = (codigo: string | null | undefined) => ESCALAS_TS.find((x) => x.codigo === codigo)?.rotulo ?? codigo ?? "";
 
 export const TIPOS_BENEFICIO_TS = [
   { codigo: "vale_transporte", rotulo: "Vale-transporte" },
