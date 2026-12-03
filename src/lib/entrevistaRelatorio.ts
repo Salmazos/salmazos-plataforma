@@ -39,11 +39,18 @@ export interface BlocoRelatorio {
   instrucoes?: string[];
   antes?: string;
   depois?: string[];
+  // Padrão da Salmazos para a experiência: o texto narrado COMEÇA com `comeca` ("Trabalhou na empresa X como Y") e CONTÉM cada trecho de `exige`
+  // ("durante T", "no período de A a B"). Comparação sem acento e sem diferença de maiúsculas.
+  comeca?: string;
+  exige?: string[];
 }
 
 // A pergunta de saúde junta duas coisas (problema de saúde E medicação). "Sim" não diz nada sobre cada uma separada: a IA só pode usar o detalhe.
 export const INSTRUCAO_SAUDE_COMBINADA =
   "Não afirme, nem negue, separadamente se a pessoa usa medicação ou se tem problema de saúde além do que o detalhe diz. Use só o detalhe.";
+
+// A pergunta é sobre cirurgia RECENTE: a palavra "recente" não pode se perder na narração (a validação exige "recente" no texto).
+export const INSTRUCAO_CIRURGIA_RECENTE = "Mantenha a ideia de cirurgia RECENTE: use a palavra \"recente\".";
 
 export const ID_ABERTURA = "abertura";
 export const ID_FORMACAO = "formacao";
@@ -183,10 +190,12 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
       fatos.push("Cirurgia recente: não fez");
       frases.push("Informou que não fez cirurgia recente.");
     } else if (cirurgia.texto) {
-      fatos.push(`Cirurgia recente: fez, detalhe: ${semPontoFinal(cirurgia.texto)}`);
+      fatos.push(`Respondeu SIM à pergunta 'Fez cirurgia RECENTE?'. Detalhe: ${semPontoFinal(cirurgia.texto)}.`);
+      instrucoes.push(INSTRUCAO_CIRURGIA_RECENTE);
       frases.push(`Informou que fez cirurgia recente: ${semPontoFinal(cirurgia.texto)}.`);
     } else {
-      fatos.push("Cirurgia recente: fez");
+      fatos.push("Respondeu SIM à pergunta 'Fez cirurgia RECENTE?', sem detalhar.");
+      instrucoes.push(INSTRUCAO_CIRURGIA_RECENTE);
       frases.push("Informou que fez cirurgia recente.");
     }
   }
@@ -272,22 +281,24 @@ interface DetalhesPeriodo {
   fixo: string;
   fatos: string[];
   literais: string[];
+  exige: string[];
 }
 
 function detalhesPeriodo(e: ExperienciaDoRelatorio): DetalhesPeriodo {
-  if (!e.inicio) return { fixo: "", fatos: [], literais: [] };
+  if (!e.inicio) return { fixo: "", fatos: [], literais: [], exige: [] };
   const inicio = formatarData(e.inicio, e.inicio_so_mes, e.inicio_so_ano);
-  if (!e.fim) return { fixo: ` desde ${inicio}, até o momento`, fatos: [`Período: desde ${inicio}, até o momento`], literais: [inicio] };
+  if (!e.fim) return { fixo: ` desde ${inicio}, até o momento`, fatos: [`Período: desde ${inicio}, até o momento`], literais: [inicio], exige: [] };
   const fim = formatarData(e.fim, e.fim_so_mes, e.fim_so_ano);
   const de: PeriodoData = { iso: e.inicio, soMes: e.inicio_so_mes, soAno: e.inicio_so_ano };
   const ate: PeriodoData = { iso: e.fim, soMes: e.fim_so_mes, soAno: e.fim_so_ano };
   // Só se calcula o tempo quando início e fim têm precisão de dia ou mês: com só o ano de um dos lados o número seria chute.
-  if (!tempoCalculavel(de, ate)) return { fixo: ` no período de ${inicio} a ${fim}`, fatos: [`Período: de ${inicio} a ${fim}`], literais: [inicio, fim] };
+  if (!tempoCalculavel(de, ate)) return { fixo: ` no período de ${inicio} a ${fim}`, fatos: [`Período: de ${inicio} a ${fim}`], literais: [inicio, fim], exige: [`no período de ${inicio} a ${fim}`] };
   const tempo = formatarTempo(mesesEntre(de, ate));
   return {
     fixo: ` durante ${tempo}, no período de ${inicio} a ${fim}`,
     fatos: [`Período: de ${inicio} a ${fim}`, `Tempo na empresa: ${tempo}`],
     literais: [inicio, fim, tempo],
+    exige: [`durante ${tempo}`, `no período de ${inicio} a ${fim}`],
   };
 }
 
@@ -310,7 +321,15 @@ function blocoExperiencia(e: ExperienciaDoRelatorio, posicao: number): BlocoRela
     fatos.push(...periodo.fatos);
     fatos.push(`Atividades: ${limpar(e.atividades)}`);
   }
-  return { id: idExperiencia(posicao), fatos, literais, fixo: [linha1, ...depois].join("\n"), ...(depois.length > 0 ? { depois } : {}) };
+  return {
+    id: idExperiencia(posicao),
+    fatos,
+    literais,
+    fixo: [linha1, ...depois].join("\n"),
+    ...(depois.length > 0 ? { depois } : {}),
+    comeca: sujeito ? `Trabalhou ${sujeito}` : "Trabalhou",
+    exige: periodo.exige,
+  };
 }
 
 // CNH e veículo: texto FIXO, sem IA. "Possui CNH categoria B e veículo próprio." / "Possui CNH categorias A/B e veículo próprio."

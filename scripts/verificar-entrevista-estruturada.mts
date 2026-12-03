@@ -35,7 +35,15 @@ const ok = async (nome: string, fn: () => void | Promise<void>) => { await fn();
 // A IA do relatório recebe {"blocos":[{"id","fatos":[...]}]} (fatos de cada parágrafo) e devolve {"<id>": "<parágrafo narrado>"}.
 // A "narração" falsa só junta os fatos (todas as palavras, números e datas vêm deles) e põe a marca NARRADO para os testes distinguirem do texto fixo.
 type EntradaIa = { blocos: { id: string; fatos: string[] }[] };
-const narracao = (e: EntradaIa) => JSON.stringify(Object.fromEntries(e.blocos.map((b) => [b.id, `NARRADO ${b.fatos.join(". ")}.`])));
+// Experiência: abre no padrão da Salmazos ("Trabalhou na empresa X como Y durante T, no período de A a B."), que a validação exige. Cirurgia Sim: leva "recente".
+const abreExperiencia = (fatos: string[]) => {
+  const pega = (p: string) => fatos.find((f) => f.startsWith(p))?.slice(p.length);
+  const periodo = pega("Período: de ");
+  const tempo = pega("Tempo na empresa: ");
+  return `Trabalhou na empresa ${pega("Empresa: ")} como ${pega("Cargo: ")}${tempo ? ` durante ${tempo}` : ""}${periodo ? `, no período de ${periodo.replace(" a ", " a ")}` : ""}. `;
+};
+const narracao = (e: EntradaIa) =>
+  JSON.stringify(Object.fromEntries(e.blocos.map((b) => [b.id, `${b.id.startsWith("exp_") ? abreExperiencia(b.fatos) : ""}${b.fatos.some((f) => f.includes("Fez cirurgia RECENTE?")) ? "Cirurgia recente. " : ""}NARRADO ${b.fatos.join(". ")}.`])));
 const chamadasIa: { corpo: string }[] = [];
 let respostaIa: (entrada: EntradaIa) => string | Error = narracao;
 globalThis.fetch = (async (url: string, init: { body: string }) => {
@@ -776,9 +784,9 @@ const narracaoComBloco = (alvo: string, estraga: (t: string) => string) => (e: E
 await ok("IA: bloco com número novo, empresa trocada, palavra capitalizada nova, palavra proibida, 'candidato/candidata', bebida, 'ela/ele' ou recomendação cai no TEXTO FIXO; os outros blocos seguem narrados; 2ª tentativa só do reprovado; o log leva só id e regra", async () => {
   const casos: { nome: string; estraga: (t: string) => string; regra: string }[] = [
     { nome: "número novo", estraga: (t) => `${t} Trabalhava em 7 turnos.`, regra: "numeros" },
-    { nome: "número a menos", estraga: (t) => t.replace("3 anos e 4 meses", "muito tempo").replace("Tempo na empresa", "Tempo"), regra: "numeros" },
-    { nome: "empresa trocada", estraga: (t) => t.replace("Metalúrgica Acme", "Metalúrgica Zeta"), regra: "literal_ausente" },
-    { nome: "período mudado de forma", estraga: (t) => t.replace("14/03/2022", "14 de março de 2022"), regra: "numeros" },
+    { nome: "número a menos", estraga: (t) => t.replaceAll("3 anos e 4 meses", "muito tempo").replace("Tempo na empresa", "Tempo"), regra: "numeros" },
+    { nome: "empresa trocada", estraga: (t) => t.replaceAll("Metalúrgica Acme", "Metalúrgica Zeta"), regra: "literal_ausente" },
+    { nome: "período mudado de forma", estraga: (t) => t.replaceAll("14/03/2022", "14 de março de 2022"), regra: "numeros" },
     { nome: "palavra capitalizada nova", estraga: (t) => `${t} Atendia clientes da Mercedes.`, regra: "palavra_nova" },
     { nome: "candidato", estraga: (t) => `${t} O candidato era pontual.`, regra: "candidato" },
     { nome: "candidata", estraga: (t) => `${t} A candidata chegava cedo.`, regra: "candidato" },
@@ -815,7 +823,7 @@ await ok("IA: bloco reprovado na 1ª vez e aprovado na 2ª usa a narração da 2
   const logs = await comLogs(async () => { await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } }); });
   const texto = conferir(db.tabelas.entrevistas_candidato[0].resumo_ia);
   assert.ok(texto.includes("NARRADO Empresa: Transportadora Beta"), "narração da 2ª tentativa");
-  assert.ok(!texto.includes("9 dias") && !texto.includes("Trabalhou na empresa Transportadora Beta"));
+  assert.ok(!texto.includes("9 dias") && !texto.includes("06/2021. Carga e descarga."));
   assert.equal(chamadasIa.length, 2);
   assert.deepEqual(JSON.parse(JSON.parse(chamadasIa[1].corpo).messages[0].content).blocos.map((b: { id: string }) => b.id), ["exp_2"]);
   assert.equal(logs.length, 1);
@@ -1961,6 +1969,56 @@ await ok("voz de recrutador é só tom: o prompt abre com a nova frase e mantém
   for (const inventada of ["com facilidade de aprendizado", "e demonstrava comprometimento", "sendo uma pessoa dedicada", "e tem perfil adequado"]) assert.deepEqual(validar(exp, `${base} ${inventada}.`), ["avaliacao_perfil"], inventada);
   const comPerfil = blocoDe("exp_1", [], [X("y", { empresa: "Acme", cargo: "Auxiliar", atividades: "Atendimento e perfil de clientes" })]);
   assert.deepEqual(validar(comPerfil, "Trabalhou na empresa Acme como Auxiliar. Suas atividades envolviam o atendimento e o perfil de clientes."), [], "palavra que está nos fatos digitados passa");
+});
+
+await ok("cirurgia RECENTE: o fato e a instrução levam a palavra; texto sem 'recente' reprova (cirurgia_sem_recente) e sai a reserva com 'recente'; resposta Não segue como estava", async () => {
+  const sim = blocoDe("abertura", [R("cirurgia_recente", "sim_nao_texto", { sim: true, texto: "cirurgia de vesícula" })]);
+  assert.ok(sim.fatos.includes("Respondeu SIM à pergunta 'Fez cirurgia RECENTE?'. Detalhe: cirurgia de vesícula."));
+  assert.deepEqual(sim.instrucoes, [REL.INSTRUCAO_CIRURGIA_RECENTE]);
+  assert.ok(REL.INSTRUCAO_CIRURGIA_RECENTE.includes("cirurgia RECENTE"));
+  assert.equal(sim.fixo, "Ana Souza. Informou que fez cirurgia recente: cirurgia de vesícula.");
+  assert.deepEqual(validar(sim, "Ana Souza relatou que realizou cirurgia de vesícula."), ["cirurgia_sem_recente"]);
+  assert.deepEqual(validar(sim, "Ana Souza relatou que realizou cirurgia de vesícula recente."), []);
+  const semDetalhe = blocoDe("abertura", [R("cirurgia_recente", "sim_nao_texto", { sim: true })]);
+  assert.deepEqual(validar(semDetalhe, "Ana Souza fez uma cirurgia."), ["cirurgia_sem_recente"]);
+  assert.deepEqual(validar(semDetalhe, "Ana Souza fez uma cirurgia recente."), []);
+  const nao = blocoDe("abertura", [R("cirurgia_recente", "sim_nao_texto", { sim: false })]);
+  assert.equal(nao.fixo, "Ana Souza. Informou que não fez cirurgia recente.");
+  assert.deepEqual(validar(nao, "Ana Souza informou que não fez cirurgia recente."), []);
+  // De ponta a ponta: a IA tira o "recente" -> abertura vai em texto fixo; as outras partes seguem.
+  const db = cenarioRelatorio();
+  db.tabelas.candidatos[0].nome_completo = "Fulano ZZTEST da Silva";
+  const id = await entrevistaPreenchida(db);
+  await chamar(ENTREVISTA.PATCH, { metodo: "PATCH", params: { id }, corpo: corpoRespostas(db, { cirurgia_recente: { sim: true, texto: "cirurgia de vesícula" } }) });
+  respostaIa = (e) => { const o = JSON.parse(narracao(e)); if (o.abertura) o.abertura = "Fulano ZZTEST da Silva, 28 anos, casado, é fumante. Relatou que realizou cirurgia de vesícula."; return JSON.stringify(o); };
+  const logs = await comLogs(async () => { assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } })).corpo.resumo_ok, true); });
+  const texto = conferir(db.tabelas.entrevistas_candidato[0].resumo_ia);
+  assert.ok(texto.includes("Informou que fez cirurgia recente: cirurgia de vesícula."), "reserva com 'recente'");
+  assert.ok(!texto.includes("realizou cirurgia"), "a narração sem 'recente' não chega ao relatório");
+  assert.deepEqual(logs.map((l) => l.replace(/^\[entrevistaRelatorio\] narração recusada \(tentativa (\d)\), bloco (\w+), regra: /, "$1 $2 ")), ["1 abertura cirurgia_sem_recente", "2 abertura cirurgia_sem_recente"]);
+  const enviado = JSON.parse(chamadasIa[0].corpo);
+  assert.ok(JSON.parse(enviado.messages[0].content).blocos.find((b: any) => b.id === "abertura").instrucoes.includes(REL.INSTRUCAO_CIRURGIA_RECENTE), "a instrução vai à IA");
+});
+
+await ok("abertura padrão da experiência: começa com 'Trabalhou na empresa X como Y', 'durante T' e 'no período de A a B' quando há; fora do padrão reprova (exp_abertura_fora_do_padrao / exp_periodo_fora_do_padrao)", () => {
+  const anos = blocoDe("exp_1", [], [X("x", { empresa: "Tetra Pak", cargo: "Ajudante de Produção", atividades: "operava a linha de embalagem", inicio: "1998-01-01", inicio_so_ano: true, fim: "2024-01-01", fim_so_ano: true })]);
+  assert.equal(anos.comeca, "Trabalhou na empresa Tetra Pak como Ajudante de Produção");
+  assert.deepEqual(anos.exige, ["no período de 1998 a 2024"], "só o ano: sem 'durante'");
+  assert.deepEqual(validar(anos, "Trabalhou na Tetra Pak como Ajudante de Produção de 1998 a 2024."), ["exp_abertura_fora_do_padrao"]);
+  assert.deepEqual(validar(anos, "Trabalhou na empresa Tetra Pak como Ajudante de Produção de 1998 a 2024. Suas atividades envolviam a operação da linha de embalagem."), ["exp_periodo_fora_do_padrao"]);
+  assert.deepEqual(validar(anos, "Trabalhou na empresa Tetra Pak como Ajudante de Produção, no período de 1998 a 2024. Suas atividades envolviam a operação da linha de embalagem."), []);
+  assert.deepEqual(validar(anos, "trabalhou na empresa tetra pak como ajudante de producao, no periodo de 1998 a 2024. Operava a linha de embalagem."), [], "sem acento e sem diferença de maiúsculas");
+  assert.deepEqual(validar(anos, "Em 1998 a 2024, operava a linha de embalagem na empresa Tetra Pak como Ajudante de Produção."), ["exp_abertura_fora_do_padrao"]);
+  const completo = blocoDe("exp_1", [], [X("y", { empresa: "Acme", cargo: "Auxiliar", atividades: "Limpeza geral", inicio: "2022-03-14", fim: "2025-07-18" })]);
+  assert.deepEqual(completo.exige, ["durante 3 anos e 4 meses", "no período de 14/03/2022 a 18/07/2025"]);
+  assert.deepEqual(validar(completo, "Trabalhou na empresa Acme como Auxiliar, no período de 14/03/2022 a 18/07/2025, por 3 anos e 4 meses. Cuidava da limpeza geral."), ["exp_periodo_fora_do_padrao"], "falta 'durante T'");
+  assert.deepEqual(validar(completo, "Trabalhou na empresa Acme como Auxiliar durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Cuidava da limpeza geral."), []);
+  const semPeriodo = blocoDe("exp_1", [], [X("z", { empresa: "Acme", cargo: "Auxiliar", atividades: "Limpeza geral" })]);
+  assert.deepEqual(semPeriodo.exige, [], "sem período: não exige 'no período de'");
+  assert.deepEqual(validar(semPeriodo, "Trabalhou na empresa Acme como Auxiliar. Cuidava da limpeza geral."), []);
+  assert.ok(RIA.SISTEMA_NARRACAO.includes(RIA.REGRA_EXPERIENCIA) && RIA.AVISO_REFORCO_NARRACAO.includes(RIA.REGRA_EXPERIENCIA));
+  assert.equal(RIA.REGRA_EXPERIENCIA, "O parágrafo de cada experiência começa SEMPRE com 'Trabalhou na empresa X como Y', seguido de 'durante T' (se houver tempo) e 'no período de A a B' (se houver período).");
+  assert.ok(RIA.SISTEMA_NARRACAO.includes("cirurgia recente") && RIA.AVISO_REFORCO_NARRACAO.includes("recente"));
 });
 
 await ok("negação: o prompt e o aviso de reforço trazem a regra nova, palavra por palavra", () => {

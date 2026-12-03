@@ -9,6 +9,10 @@ import type { BlocoRelatorio } from "@/lib/entrevistaRelatorio";
 export const REGRA_NEGACAO =
   "Nunca afirme que a pessoa NÃO faz, NÃO tem ou NÃO possui algo se os fatos não disserem isso explicitamente com a palavra 'não' ou 'sem'. Uma resposta 'Sim' a uma pergunta que junta duas coisas não diz nada sobre cada coisa separada: use apenas o detalhe informado, sem completar o que faltou.";
 
+// Padrão da Salmazos para cada experiência (a validação exige). Vale no prompt e no aviso de reforço.
+export const REGRA_EXPERIENCIA =
+  "O parágrafo de cada experiência começa SEMPRE com 'Trabalhou na empresa X como Y', seguido de 'durante T' (se houver tempo) e 'no período de A a B' (se houver período).";
+
 export const SISTEMA_NARRACAO =
   'Você é um especialista em recrutamento e seleção e redige o relatório de uma entrevista como um recrutador que apresenta a pessoa a um cliente: com voz natural, fluida e profissional. Essa voz é só o TOM: o conteúdo é limitado ao que foi respondido na entrevista. Escreva em português do Brasil, em terceira pessoa, sem tom de formulário, sem barras ("/") e sem dois-pontos desnecessários. Use frases completas e variadas.\n' +
   'Para o que a pessoa declarou, use verbos de relato como "informou que", "relatou que" e "contou que", variando; não repita o mesmo verbo em todas as frases.\n' +
@@ -20,13 +24,14 @@ export const SISTEMA_NARRACAO =
   '- "abertura": no estilo "{Nome}, {idade} anos, {estado civil como digitado}, {filhos}." seguido de "Informou que …" (saúde e medicação, cirurgia, vícios e com quem mora) em frases naturais. Não escreva onde a pessoa mora.\n' +
   '- "formacao": o sistema já escreve o rótulo "Formação | Conhecimentos:". Escreva SOMENTE o que vem depois dele (escolaridade e cursos, com a ortografia corrigida), sem repetir o rótulo.\n' +
   '- "sem_registro_e_carteira": o trabalho sem registro (diária ou freelancer) e o último registro em carteira. A pergunta sobre trabalho sem registro é no presente: quando a resposta é Sim, "Atualmente …" é permitido.\n' +
-  '- "exp_N": uma experiência, no estilo "Trabalhou na empresa X como Y durante T, no período de A a B." (use só o que os fatos trazem: sem período, sem tempo) e depois as atividades em texto corrido.\n' +
+  '- "exp_N": uma experiência, no estilo "Trabalhou na empresa X como Y durante T, no período de A a B." (use só o que os fatos trazem: sem período, sem tempo) e depois as atividades em texto corrido. ' + REGRA_EXPERIENCIA + '\n' +
+  'Cirurgia: a pergunta é sobre cirurgia RECENTE. Quando os fatos disserem que a resposta foi Sim, escreva "cirurgia recente" no texto; nunca apenas "cirurgia".\n' +
   'Atividades: escreva em texto corrido SOMENTE o que foi digitado, variando a abertura ("Suas atividades envolviam…", "Era responsável por…", "Atuava na…"). Texto digitado curto vira parágrafo curto. Nunca complete com atividades típicas do cargo.\n' +
   'Exemplos do tom desejado (não copie os fatos): "Rodrigo Ewalt Yek, 45 anos, divorciado, sem filhos. Informou que não possui problemas de saúde, não faz o uso de medicação controlada e não possui vícios." e "Trabalhou na empresa Covolan Indústria Têxtil Ltda, no período de 02/10/2024 a 12/08/2025, no cargo de Tecelão III. Suas atividades envolviam a operação e o monitoramento de teares industriais na fabricação de tecidos."\n' +
   'Responda APENAS com JSON no formato {"<id do bloco>": "<texto do parágrafo>"}, com todos os ids recebidos e nenhum a mais.';
 
 export const AVISO_REFORCO_NARRACAO =
-  'ATENÇÃO: a versão anterior destes blocos foi recusada. Reescreva usando EXATAMENTE os mesmos números, datas, valores, tempo, nomes de empresa e cargo dos fatos, sem acrescentar nenhuma palavra com inicial maiúscula que não esteja nos fatos, sem "ela" nem "ele", sem "candidato" nem "candidata" e sem nenhuma avaliação. ' + REGRA_NEGACAO;
+  'ATENÇÃO: a versão anterior destes blocos foi recusada. Reescreva usando EXATAMENTE os mesmos números, datas, valores, tempo, nomes de empresa e cargo dos fatos, sem acrescentar nenhuma palavra com inicial maiúscula que não esteja nos fatos, sem "ela" nem "ele", sem "candidato" nem "candidata" e sem nenhuma avaliação. ' + REGRA_EXPERIENCIA + ' Se o fato for cirurgia RECENTE (resposta Sim), use a palavra "recente". ' + REGRA_NEGACAO;
 
 export function montarEntradaIa(blocos: BlocoRelatorio[]): { blocos: { id: string; fatos: string[]; instrucoes?: string[] }[] } {
   return { blocos: blocos.map((b) => ({ id: b.id, fatos: b.fatos, ...(b.instrucoes && b.instrucoes.length > 0 ? { instrucoes: b.instrucoes } : {}) })) };
@@ -100,6 +105,12 @@ export function motivoReprovacao(bloco: BlocoRelatorio, texto: string): string |
   if (nosFatos.size !== nosTexto.size || [...nosTexto].some((n) => !nosFatos.has(n))) return "numeros";
   const t = semAcento(texto);
   if (bloco.literais.some((l) => !t.includes(semAcento(l)))) return "literal_ausente";
+  // Padrão da Salmazos para a experiência: "Trabalhou na empresa X como Y", "durante T" (se houver tempo), "no período de A a B" (se houver período).
+  const mesmoTexto = (s: string) => semAcento(s).replace(/\s+/g, " ").trim();
+  if (bloco.comeca && !mesmoTexto(texto).startsWith(mesmoTexto(bloco.comeca))) return "exp_abertura_fora_do_padrao";
+  if (bloco.exige && bloco.exige.some((x) => !mesmoTexto(texto).includes(mesmoTexto(x)))) return "exp_periodo_fora_do_padrao";
+  // A pergunta é sobre cirurgia RECENTE: se o fato diz Sim, a palavra "recente" tem que estar no texto.
+  if (fatos.includes("Fez cirurgia RECENTE?") && !/\brecente\b/.test(t)) return "cirurgia_sem_recente";
   const f = semAcento(fatos);
   if (contarNegacoes(t) > contarNegacoes(f)) return "negacao_nova";
   const usoNosFatos = negacoesDeUso(f);
