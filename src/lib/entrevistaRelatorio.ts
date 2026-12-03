@@ -40,10 +40,14 @@ export interface BlocoRelatorio {
   antes?: string;
   depois?: string[];
   // Padrão da Salmazos para a experiência: o texto narrado COMEÇA com `comeca` ("Trabalhou na empresa X como Y") e CONTÉM cada trecho de `exige`
-  // ("durante T", "no período de A a B"). Comparação sem acento e sem diferença de maiúsculas.
+  // (", durante T, no período de A a B", NESSA ORDEM; sem tempo, ", no período de A a B"). Comparação sem acento e sem diferença de maiúsculas.
   comeca?: string;
   exige?: string[];
 }
+
+// Perguntas separadas ('saude' e 'medicacao'): o relatório só diz o que foi respondido; o que não foi respondido (ou foi "Não" em saúde) não é mencionado.
+export const INSTRUCAO_SAUDE_SEPARADA =
+  "Não afirme nem negue saúde ou medicação além do que os fatos dizem. Se um assunto não está nos fatos, não o mencione.";
 
 // A pergunta de saúde junta duas coisas (problema de saúde E medicação). "Sim" não diz nada sobre cada uma separada: a IA só pode usar o detalhe.
 export const INSTRUCAO_SAUDE_COMBINADA =
@@ -130,7 +134,8 @@ function frasePossuiCnh(texto: string | null): string {
 
 const maiuscula = (t: string) => `${t.charAt(0).toLocaleUpperCase("pt-BR")}${t.slice(1)}`;
 
-// Abertura: nome, idade, estado civil, filhos, vícios (só a pergunta "Fuma?"), saúde/medicação, cirurgia e com quem mora.
+// Abertura: nome, idade, estado civil, filhos, vícios (só a pergunta "Fuma?"), saúde/medicação (a pergunta combinada antiga 'saude_medicacao', das
+// entrevistas já feitas, OU as novas 'saude' e 'medicacao'), cirurgia e com quem mora.
 // Sem resposta (ou se for interna) o fato some: nunca se afirma "sem vícios" sem a resposta.
 function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatorio | null {
   const nomeLimpo = nome && limpar(nome) ? limpar(nome) : "";
@@ -183,6 +188,25 @@ function blocoAbertura(nome: string | null, m: Map<string, Resp>): BlocoRelatori
       frases.push("Informou problema de saúde ou uso de medicação controlada, sem detalhar.");
       instrucoes.push(INSTRUCAO_SAUDE_COMBINADA);
     }
+  }
+  // Perguntas novas, separadas. Saúde Não ou em branco: nada. Medicação Não: fato explícito (é a ÚNICA negação de medicação que a IA pode escrever).
+  const saudeNova = m.get("saude");
+  if (saudeNova && saudeNova.sim === true) {
+    const d = saudeNova.texto ? semPontoFinal(saudeNova.texto) : "";
+    fatos.push(d ? `Informou que possui ${d}.` : "Informou que possui problema de saúde.");
+    frases.push(d ? `Informou que possui ${d}.` : "Informou que possui problema de saúde.");
+    instrucoes.push(INSTRUCAO_SAUDE_SEPARADA);
+  }
+  const medicacao = m.get("medicacao");
+  if (medicacao && medicacao.sim === true) {
+    const d = medicacao.texto ? semPontoFinal(medicacao.texto) : "";
+    fatos.push(d ? `Faz uso de medicação controlada: ${d}.` : "Faz uso de medicação controlada.");
+    frases.push(d ? `Informou que faz uso de medicação controlada: ${d}.` : "Informou que faz uso de medicação controlada.");
+    if (!instrucoes.includes(INSTRUCAO_SAUDE_SEPARADA)) instrucoes.push(INSTRUCAO_SAUDE_SEPARADA);
+  } else if (medicacao && medicacao.sim === false) {
+    fatos.push("Não faz uso de medicação controlada.");
+    frases.push("Informou que não faz uso de medicação controlada.");
+    if (!instrucoes.includes(INSTRUCAO_SAUDE_SEPARADA)) instrucoes.push(INSTRUCAO_SAUDE_SEPARADA);
   }
   const cirurgia = m.get("cirurgia_recente");
   if (cirurgia && cirurgia.sim != null) {
@@ -292,13 +316,13 @@ function detalhesPeriodo(e: ExperienciaDoRelatorio): DetalhesPeriodo {
   const de: PeriodoData = { iso: e.inicio, soMes: e.inicio_so_mes, soAno: e.inicio_so_ano };
   const ate: PeriodoData = { iso: e.fim, soMes: e.fim_so_mes, soAno: e.fim_so_ano };
   // Só se calcula o tempo quando início e fim têm precisão de dia ou mês: com só o ano de um dos lados o número seria chute.
-  if (!tempoCalculavel(de, ate)) return { fixo: ` no período de ${inicio} a ${fim}`, fatos: [`Período: de ${inicio} a ${fim}`], literais: [inicio, fim], exige: [`no período de ${inicio} a ${fim}`] };
+  if (!tempoCalculavel(de, ate)) return { fixo: `, no período de ${inicio} a ${fim}`, fatos: [`Período: de ${inicio} a ${fim}`], literais: [inicio, fim], exige: [`, no período de ${inicio} a ${fim}`] };
   const tempo = formatarTempo(mesesEntre(de, ate));
   return {
-    fixo: ` durante ${tempo}, no período de ${inicio} a ${fim}`,
+    fixo: `, durante ${tempo}, no período de ${inicio} a ${fim}`,
     fatos: [`Período: de ${inicio} a ${fim}`, `Tempo na empresa: ${tempo}`],
     literais: [inicio, fim, tempo],
-    exige: [`durante ${tempo}`, `no período de ${inicio} a ${fim}`],
+    exige: [`, durante ${tempo}, no período de ${inicio} a ${fim}`],
   };
 }
 

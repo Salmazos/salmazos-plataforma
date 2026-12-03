@@ -35,12 +35,12 @@ const ok = async (nome: string, fn: () => void | Promise<void>) => { await fn();
 // A IA do relatório recebe {"blocos":[{"id","fatos":[...]}]} (fatos de cada parágrafo) e devolve {"<id>": "<parágrafo narrado>"}.
 // A "narração" falsa só junta os fatos (todas as palavras, números e datas vêm deles) e põe a marca NARRADO para os testes distinguirem do texto fixo.
 type EntradaIa = { blocos: { id: string; fatos: string[] }[] };
-// Experiência: abre no padrão da Salmazos ("Trabalhou na empresa X como Y durante T, no período de A a B."), que a validação exige. Cirurgia Sim: leva "recente".
+// Experiência: abre no padrão da Salmazos ("Trabalhou na empresa X como Y, durante T, no período de A a B."), que a validação exige. Cirurgia Sim: leva "recente".
 const abreExperiencia = (fatos: string[]) => {
   const pega = (p: string) => fatos.find((f) => f.startsWith(p))?.slice(p.length);
   const periodo = pega("Período: de ");
   const tempo = pega("Tempo na empresa: ");
-  return `Trabalhou na empresa ${pega("Empresa: ")} como ${pega("Cargo: ")}${tempo ? ` durante ${tempo}` : ""}${periodo ? `, no período de ${periodo.replace(" a ", " a ")}` : ""}. `;
+  return `Trabalhou na empresa ${pega("Empresa: ")} como ${pega("Cargo: ")}${tempo ? `, durante ${tempo}` : ""}${periodo ? `, no período de ${periodo}` : ""}. `;
 };
 const narracao = (e: EntradaIa) =>
   JSON.stringify(Object.fromEntries(e.blocos.map((b) => [b.id, `${b.id.startsWith("exp_") ? abreExperiencia(b.fatos) : ""}${b.fatos.some((f) => f.includes("Fez cirurgia RECENTE?")) ? "Cirurgia recente. " : ""}NARRADO ${b.fatos.join(". ")}.`])));
@@ -420,14 +420,14 @@ const MODELO1_ESPERADO = [
   "",
   "Trabalho sem registro (diária ou freelancer): realiza entregas pelo Mercado Livre.",
   "",
-  "Trabalhou na empresa Fazzolin como Costureira durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Responsável pela operação de máquinas de costura (reta e overloque) na confecção e acabamento de peças, seguindo os padrões de qualidade e produtividade da linha.",
+  "Trabalhou na empresa Fazzolin como Costureira, durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Responsável pela operação de máquinas de costura (reta e overloque) na confecção e acabamento de peças, seguindo os padrões de qualidade e produtividade da linha.",
   "Remuneração mensal: R$ 2.173,00.",
   "Motivo da saída: corte de funcionários.",
   "",
-  "Trabalhou na empresa RENDHAC Têxtil como Costureira durante 6 meses, no período de 21/09/2020 a 01/04/2021. Responsável pela costura de capa de botijão, capa de cozinha, operação de máquina overloque e corte de tecidos.",
+  "Trabalhou na empresa RENDHAC Têxtil como Costureira, durante 6 meses, no período de 21/09/2020 a 01/04/2021. Responsável pela costura de capa de botijão, capa de cozinha, operação de máquina overloque e corte de tecidos.",
   "Motivo da saída: queda de produção.",
   "",
-  "Trabalhou na empresa Fort Bag (Santa Bárbara d'Oeste) como Costureira durante 1 ano e 5 meses, no período de 16/08/2018 a 13/01/2020. Responsável pela costura e montagem de big bags, atuando no fechamento e reforço de embalagens industriais de grande porte em máquinas específicas.",
+  "Trabalhou na empresa Fort Bag (Santa Bárbara d'Oeste) como Costureira, durante 1 ano e 5 meses, no período de 16/08/2018 a 13/01/2020. Responsável pela costura e montagem de big bags, atuando no fechamento e reforço de embalagens industriais de grande porte em máquinas específicas.",
   "Motivo da saída: corte de funcionários.",
 ].join("\n");
 
@@ -463,15 +463,15 @@ const MODELO2_ESPERADO = [
   "",
   "Trabalho sem registro (diária ou freelancer): Atua atualmente como Freelancer, realizando Serviços Gerais em Metalúrgica, com diária de R$ 120,00.",
   "",
-  "Trabalhou na empresa Covolan Indústria Têxtil Ltda como Tecelão III durante 10 meses, no período de 02/10/2024 a 12/08/2025. Suas atividades envolviam a operação e monitoramento de teares industriais na fabricação de tecidos.",
+  "Trabalhou na empresa Covolan Indústria Têxtil Ltda como Tecelão III, durante 10 meses, no período de 02/10/2024 a 12/08/2025. Suas atividades envolviam a operação e monitoramento de teares industriais na fabricação de tecidos.",
   "Remuneração mensal: R$ 3.500,00.",
   "Motivo da saída: precisou sair por motivos pessoais.",
   "",
-  "Trabalhou na empresa Nicoletti Indústria Têxtil como Tecelão durante 8 meses, no período de 02/2023 a 10/2023. Suas atividades envolviam a preparação e operação de teares.",
+  "Trabalhou na empresa Nicoletti Indústria Têxtil como Tecelão, durante 8 meses, no período de 02/2023 a 10/2023. Suas atividades envolviam a preparação e operação de teares.",
   "Remuneração mensal: R$ 2.600,00.",
   "Motivo da saída: corte de funcionários.",
   "",
-  "Trabalhou na empresa Tecelagem Jolitex Ltda como Tecelão durante 5 meses, no período de 28/03/2022 a 16/08/2022. Suas atividades envolviam a operação de teares na produção de artigos têxteis.",
+  "Trabalhou na empresa Tecelagem Jolitex Ltda como Tecelão, durante 5 meses, no período de 28/03/2022 a 16/08/2022. Suas atividades envolviam a operação de teares na produção de artigos têxteis.",
   "Remuneração: R$ 13,05 por hora.",
   "Motivo da saída: distância e encerramento de contrato temporário.",
   "",
@@ -562,7 +562,7 @@ await ok("relatório: experiência — sem datas, fim vazio ('até o momento'), 
   assert.equal(um({}), "Trabalhou na empresa Acme como Auxiliar.", "atividades vazias: sem sobra");
   assert.equal(um({ inicio: "2023-03-01", inicio_so_mes: true }), "Trabalhou na empresa Acme como Auxiliar desde 03/2023, até o momento.");
   assert.equal(um({ inicio: "2023-03-15" }), "Trabalhou na empresa Acme como Auxiliar desde 15/03/2023, até o momento.");
-  assert.equal(um({ inicio: "2023-03-01", inicio_so_mes: true, fim: "2023-09-01", fim_so_mes: true }), "Trabalhou na empresa Acme como Auxiliar durante 6 meses, no período de 03/2023 a 09/2023.");
+  assert.equal(um({ inicio: "2023-03-01", inicio_so_mes: true, fim: "2023-09-01", fim_so_mes: true }), "Trabalhou na empresa Acme como Auxiliar, durante 6 meses, no período de 03/2023 a 09/2023.");
   assert.equal(um({ fim: "2023-09-01", fim_so_mes: true }), "Trabalhou na empresa Acme como Auxiliar.", "só o fim: sem início não dá para dizer o período");
   assert.equal(um({ remuneracao: "1300" }), "Trabalhou na empresa Acme como Auxiliar.\nRemuneração mensal: R$ 1.300,00.");
   assert.equal(um({ remuneracao: "1.300", motivo_saida: "Fim do contrato" }), "Trabalhou na empresa Acme como Auxiliar.\nRemuneração mensal: R$ 1.300,00.\nMotivo da saída: Fim do contrato.");
@@ -649,13 +649,13 @@ await ok("período só com o ano: '1998' e ' 1998 ' valem (1º de janeiro + marc
 await ok("relatório com o ano: período na precisão digitada; tempo SÓ com dia ou mês nos dois lados ('1998 a 2022' sem 'durante'); fim vazio + início ano = 'desde 1998, até o momento'", () => {
   const um = (o: Record<string, unknown>) => montar({ nome: "Ana", experiencias: [X("x", { empresa: "Acme", cargo: "Auxiliar", ...o })] }).split("\n\n").pop();
   const base = "Trabalhou na empresa Acme como Auxiliar";
-  assert.equal(um({ inicio: "1998-01-01", inicio_so_ano: true, fim: "2022-01-01", fim_so_ano: true }), `${base} no período de 1998 a 2022.`);
-  assert.equal(um({ inicio: "2015-01-01", inicio_so_ano: true, fim: "2018-06-01", fim_so_mes: true }), `${base} no período de 2015 a 06/2018.`, "início ano + fim mês: sem tempo");
-  assert.equal(um({ inicio: "2015-01-01", inicio_so_ano: true, fim: "2018-06-14" }), `${base} no período de 2015 a 14/06/2018.`, "início ano + fim dia: sem tempo");
-  assert.equal(um({ inicio: "2020-03-01", inicio_so_mes: true, fim: "2022-01-01", fim_so_ano: true }), `${base} no período de 03/2020 a 2022.`, "início mês + fim ano: sem tempo");
-  assert.equal(um({ inicio: "2020-03-14", fim: "2022-01-01", fim_so_ano: true }), `${base} no período de 14/03/2020 a 2022.`);
-  assert.equal(um({ inicio: "2022-03-01", inicio_so_mes: true, fim: "2022-10-01", fim_so_mes: true }), `${base} durante 7 meses, no período de 03/2022 a 10/2022.`, "mês e mês: com tempo");
-  assert.equal(um({ inicio: "2022-03-14", fim: "2025-07-18" }), `${base} durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025.`);
+  assert.equal(um({ inicio: "1998-01-01", inicio_so_ano: true, fim: "2022-01-01", fim_so_ano: true }), `${base}, no período de 1998 a 2022.`);
+  assert.equal(um({ inicio: "2015-01-01", inicio_so_ano: true, fim: "2018-06-01", fim_so_mes: true }), `${base}, no período de 2015 a 06/2018.`, "início ano + fim mês: sem tempo");
+  assert.equal(um({ inicio: "2015-01-01", inicio_so_ano: true, fim: "2018-06-14" }), `${base}, no período de 2015 a 14/06/2018.`, "início ano + fim dia: sem tempo");
+  assert.equal(um({ inicio: "2020-03-01", inicio_so_mes: true, fim: "2022-01-01", fim_so_ano: true }), `${base}, no período de 03/2020 a 2022.`, "início mês + fim ano: sem tempo");
+  assert.equal(um({ inicio: "2020-03-14", fim: "2022-01-01", fim_so_ano: true }), `${base}, no período de 14/03/2020 a 2022.`);
+  assert.equal(um({ inicio: "2022-03-01", inicio_so_mes: true, fim: "2022-10-01", fim_so_mes: true }), `${base}, durante 7 meses, no período de 03/2022 a 10/2022.`, "mês e mês: com tempo");
+  assert.equal(um({ inicio: "2022-03-14", fim: "2025-07-18" }), `${base}, durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025.`);
   assert.equal(um({ inicio: "1998-01-01", inicio_so_ano: true }), `${base} desde 1998, até o momento.`);
   assert.equal(um({ inicio: "1998-01-01", inicio_so_ano: true, atividades: "Responsável pela limpeza", remuneracao: "1300" }), `${base} desde 1998, até o momento. Responsável pela limpeza.\nRemuneração mensal: R$ 1.300,00.`);
   assert.equal(um({ fim: "2022-01-01", fim_so_ano: true }), `${base}.`, "só o fim: continua sem período");
@@ -802,7 +802,7 @@ await ok("IA: bloco com número novo, empresa trocada, palavra capitalizada nova
     respostaIa = narracaoComBloco("exp_1", c.estraga);
     const logs = await comLogs(async () => { assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } })).corpo.resumo_ok, true); });
     const texto = conferir(db.tabelas.entrevistas_candidato[0].resumo_ia);
-    assert.ok(texto.includes("Trabalhou na empresa Metalúrgica Acme como Operador de máquinas durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Operava prensa e conferia peças."), `${c.nome}: o bloco reprovado vira o texto fixo`);
+    assert.ok(texto.includes("Trabalhou na empresa Metalúrgica Acme como Operador de máquinas, durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Operava prensa e conferia peças."), `${c.nome}: o bloco reprovado vira o texto fixo`);
     assert.ok(!/Mercedes|Zeta|turnos|Recomendo|bebida|candidat|desligad|Ela gostava|muito tempo|14 de março|outras coisas/i.test(texto), `${c.nome}: nada do texto reprovado fica`);
     assert.ok(texto.includes("NARRADO Nome: Fulano") || texto.includes("NARRADO Nome:"), `${c.nome}: o bloco da abertura segue narrado`);
     assert.ok(texto.includes("NARRADO Empresa: Transportadora Beta"), `${c.nome}: o outro bloco de experiência segue narrado`);
@@ -1509,7 +1509,7 @@ await ok("período só com o ano nas rotas: grava 1º de janeiro + *_so_ano (nun
   assert.equal((await patchExp(id, [{ id: x.id, inicio: "1998", fim: "2022" }])).status, 200);
   assert.equal((await chamar(FINALIZAR.POST, { metodo: "POST", params: { id } })).status, 200);
   const relatorio = conferir(db.tabelas.entrevistas_candidato[0].resumo_ia);
-  assert.ok(relatorio.includes("Trabalhou na empresa E como C no período de 1998 a 2022."), relatorio);
+  assert.ok(relatorio.includes("Trabalhou na empresa E como C, no período de 1998 a 2022."), relatorio);
   assert.ok(!/Tempo na empresa/.test(relatorio), "só com o ano não há tempo na empresa");
 
   const portal = await PORTAL.carregarEntrevistaParaCliente(createServiceClient(), CLI);
@@ -1801,7 +1801,7 @@ await ok("narração (Modelo 1): um texto natural, como a IA de verdade escrever
   const natural: Record<string, string> = {
     abertura: "Driele Mota Barbosa, 35 anos, solteira, sem filhos. Informou que não possui problemas de saúde, não faz uso de medicação controlada e não possui vícios.",
     sem_registro_e_carteira: "Relatou que realiza entregas pelo Mercado Livre, sem registro em carteira.",
-    exp_1: "Trabalhou na empresa Fazzolin como Costureira durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Era responsável pela operação de máquinas de costura reta e overloque na confecção e acabamento de peças, seguindo os padrões de qualidade e produtividade da linha.",
+    exp_1: "Trabalhou na empresa Fazzolin como Costureira, durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Era responsável pela operação de máquinas de costura reta e overloque na confecção e acabamento de peças, seguindo os padrões de qualidade e produtividade da linha.",
   };
   const { aprovados, recusas } = RIA.validarNarracoes(blocos, JSON.stringify(natural));
   assert.deepEqual(Object.keys(aprovados).sort(), ["abertura", "exp_1", "sem_registro_e_carteira"]);
@@ -1831,7 +1831,7 @@ await ok("narração (Modelo do Tecelão): formação narrada leva o rótulo fix
   const natural: Record<string, string> = {
     abertura: "Rodrigo Yek.",
     formacao: "Ensino médio completo e curso de informática básica.",
-    exp_1: "Trabalhou na empresa Covolan como Tecelão III durante 10 meses, no período de 02/10/2024 a 12/08/2025. Suas atividades envolviam a operação de teares.",
+    exp_1: "Trabalhou na empresa Covolan como Tecelão III, durante 10 meses, no período de 02/10/2024 a 12/08/2025. Suas atividades envolviam a operação de teares.",
   };
   const { aprovados } = RIA.validarNarracoes(blocos, JSON.stringify(natural));
   assert.deepEqual(Object.keys(aprovados).sort(), ["abertura", "exp_1", "formacao"]);
@@ -1840,7 +1840,7 @@ await ok("narração (Modelo do Tecelão): formação narrada leva o rótulo fix
     "TECELÃO", "",
     "Rodrigo Yek.", "Reside em Santa Bárbara d'Oeste.", "",
     "Formação | Conhecimentos: Ensino médio completo e curso de informática básica.", "",
-    "Trabalhou na empresa Covolan como Tecelão III durante 10 meses, no período de 02/10/2024 a 12/08/2025. Suas atividades envolviam a operação de teares.",
+    "Trabalhou na empresa Covolan como Tecelão III, durante 10 meses, no período de 02/10/2024 a 12/08/2025. Suas atividades envolviam a operação de teares.",
     "Remuneração mensal: R$ 3.500,00.", "Motivo da saída: motivos pessoais.", "",
     "Possui CNH categorias A/B e veículo próprio.",
   ].join("\n"));
@@ -2018,25 +2018,84 @@ await ok("cirurgia RECENTE: o fato e a instrução levam a palavra; texto sem 'r
   assert.ok(JSON.parse(enviado.messages[0].content).blocos.find((b: any) => b.id === "abertura").instrucoes.includes(REL.INSTRUCAO_CIRURGIA_RECENTE), "a instrução vai à IA");
 });
 
-await ok("abertura padrão da experiência: começa com 'Trabalhou na empresa X como Y', 'durante T' e 'no período de A a B' quando há; fora do padrão reprova (exp_abertura_fora_do_padrao / exp_periodo_fora_do_padrao)", () => {
+await ok("abertura padrão da experiência: 'Trabalhou na empresa X como Y, durante T, no período de A a B.' NESSA ORDEM; ordem invertida, comma faltando e fora do padrão reprovam; sem tempo, só 'no período de A a B'", () => {
   const anos = blocoDe("exp_1", [], [X("x", { empresa: "Tetra Pak", cargo: "Ajudante de Produção", atividades: "operava a linha de embalagem", inicio: "1998-01-01", inicio_so_ano: true, fim: "2024-01-01", fim_so_ano: true })]);
   assert.equal(anos.comeca, "Trabalhou na empresa Tetra Pak como Ajudante de Produção");
-  assert.deepEqual(anos.exige, ["no período de 1998 a 2024"], "só o ano: sem 'durante'");
+  assert.deepEqual(anos.exige, [", no período de 1998 a 2024"], "só o ano: sem 'durante'");
   assert.deepEqual(validar(anos, "Trabalhou na Tetra Pak como Ajudante de Produção de 1998 a 2024."), ["exp_abertura_fora_do_padrao"]);
   assert.deepEqual(validar(anos, "Trabalhou na empresa Tetra Pak como Ajudante de Produção de 1998 a 2024. Suas atividades envolviam a operação da linha de embalagem."), ["exp_periodo_fora_do_padrao"]);
-  assert.deepEqual(validar(anos, "Trabalhou na empresa Tetra Pak como Ajudante de Produção, no período de 1998 a 2024. Suas atividades envolviam a operação da linha de embalagem."), []);
+  assert.deepEqual(validar(anos, "Trabalhou na empresa Tetra Pak como Ajudante de Produção, no período de 1998 a 2024. Suas atividades envolviam a operação da linha de embalagem."), [], "tempo omitido: sem 'durante'");
   assert.deepEqual(validar(anos, "trabalhou na empresa tetra pak como ajudante de producao, no periodo de 1998 a 2024. Operava a linha de embalagem."), [], "sem acento e sem diferença de maiúsculas");
   assert.deepEqual(validar(anos, "Em 1998 a 2024, operava a linha de embalagem na empresa Tetra Pak como Ajudante de Produção."), ["exp_abertura_fora_do_padrao"]);
   const completo = blocoDe("exp_1", [], [X("y", { empresa: "Acme", cargo: "Auxiliar", atividades: "Limpeza geral", inicio: "2022-03-14", fim: "2025-07-18" })]);
-  assert.deepEqual(completo.exige, ["durante 3 anos e 4 meses", "no período de 14/03/2022 a 18/07/2025"]);
-  assert.deepEqual(validar(completo, "Trabalhou na empresa Acme como Auxiliar, no período de 14/03/2022 a 18/07/2025, por 3 anos e 4 meses. Cuidava da limpeza geral."), ["exp_periodo_fora_do_padrao"], "falta 'durante T'");
-  assert.deepEqual(validar(completo, "Trabalhou na empresa Acme como Auxiliar durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Cuidava da limpeza geral."), []);
+  assert.deepEqual(completo.exige, [", durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025"]);
+  const fim = " Cuidava da limpeza geral.";
+  assert.deepEqual(validar(completo, `Trabalhou na empresa Acme como Auxiliar, durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025.${fim}`), [], "ordem correta aceita");
+  assert.deepEqual(validar(completo, `Trabalhou na empresa Acme como Auxiliar, no período de 14/03/2022 a 18/07/2025, durante 3 anos e 4 meses.${fim}`), ["exp_periodo_fora_do_padrao"], "ordem invertida reprova");
+  assert.deepEqual(validar(completo, `Trabalhou na empresa Acme como Auxiliar, no período de 14/03/2022 a 18/07/2025, por 3 anos e 4 meses.${fim}`), ["exp_periodo_fora_do_padrao"], "falta 'durante T'");
+  assert.deepEqual(validar(completo, `Trabalhou na empresa Acme como Auxiliar durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025.${fim}`), ["exp_periodo_fora_do_padrao"], "falta a vírgula antes de 'durante'");
+  assert.deepEqual(validar(completo, `Trabalhou na empresa Acme como Auxiliar, durante 3 anos e 4 meses. No período de 14/03/2022 a 18/07/2025, cuidava da limpeza geral.`), ["exp_periodo_fora_do_padrao"], "tem que ser uma sequência só");
   const semPeriodo = blocoDe("exp_1", [], [X("z", { empresa: "Acme", cargo: "Auxiliar", atividades: "Limpeza geral" })]);
   assert.deepEqual(semPeriodo.exige, [], "sem período: não exige 'no período de'");
   assert.deepEqual(validar(semPeriodo, "Trabalhou na empresa Acme como Auxiliar. Cuidava da limpeza geral."), []);
+  // Texto fixo de reserva na mesma ordem.
+  assert.equal(completo.fixo, "Trabalhou na empresa Acme como Auxiliar, durante 3 anos e 4 meses, no período de 14/03/2022 a 18/07/2025. Limpeza geral.");
+  assert.equal(anos.fixo, "Trabalhou na empresa Tetra Pak como Ajudante de Produção, no período de 1998 a 2024. Operava a linha de embalagem.", "tempo omitido no texto fixo: sem 'durante'");
   assert.ok(RIA.SISTEMA_NARRACAO.includes(RIA.REGRA_EXPERIENCIA) && RIA.AVISO_REFORCO_NARRACAO.includes(RIA.REGRA_EXPERIENCIA));
-  assert.equal(RIA.REGRA_EXPERIENCIA, "O parágrafo de cada experiência começa SEMPRE com 'Trabalhou na empresa X como Y', seguido de 'durante T' (se houver tempo) e 'no período de A a B' (se houver período).");
+  assert.ok(RIA.REGRA_EXPERIENCIA.includes("Trabalhou na empresa X como Y, durante T, no período de A a B.") && RIA.REGRA_EXPERIENCIA.includes("Nunca inverta: 'no período de A a B, durante T' está errado."));
+  assert.ok(RIA.SISTEMA_NARRACAO.includes('"Trabalhou na empresa X como Y, durante T, no período de A a B."'));
   assert.ok(RIA.SISTEMA_NARRACAO.includes("cirurgia recente") && RIA.AVISO_REFORCO_NARRACAO.includes("recente"));
+});
+
+await ok("saúde separada: 'saude' Sim com detalhe e 'medicacao' Sim/Não viram fatos próprios; saúde Não e em branco não mencionam nada; a pergunta combinada antiga segue igual", () => {
+  const ab = (rs: any[]) => blocoDe("abertura", rs);
+  const sSim = ab([R("saude", "sim_nao_texto", { sim: true, texto: "diabetes" })]);
+  assert.deepEqual(sSim.fatos, ["Nome: Ana Souza", "Informou que possui diabetes."]);
+  assert.equal(sSim.fixo, "Ana Souza. Informou que possui diabetes.");
+  assert.deepEqual(sSim.instrucoes, [REL.INSTRUCAO_SAUDE_SEPARADA]);
+  const sNao = ab([R("saude", "sim_nao_texto", { sim: false })]);
+  assert.deepEqual(sNao.fatos, ["Nome: Ana Souza"], "saúde Não: nada é mencionado");
+  assert.equal(sNao.fixo, "Ana Souza.");
+  assert.equal(sNao.instrucoes, undefined);
+  assert.deepEqual(ab([R("saude", "sim_nao_texto", { sim: null, texto: null })]).fatos, ["Nome: Ana Souza"], "em branco: nada");
+  const mSim = ab([R("medicacao", "sim_nao_texto", { sim: true })]);
+  assert.deepEqual(mSim.fatos, ["Nome: Ana Souza", "Faz uso de medicação controlada."]);
+  assert.equal(mSim.fixo, "Ana Souza. Informou que faz uso de medicação controlada.");
+  assert.deepEqual(ab([R("medicacao", "sim_nao_texto", { sim: true, texto: "losartana" })]).fatos, ["Nome: Ana Souza", "Faz uso de medicação controlada: losartana."], "com detalhe");
+  const mNao = ab([R("medicacao", "sim_nao_texto", { sim: false })]);
+  assert.deepEqual(mNao.fatos, ["Nome: Ana Souza", "Não faz uso de medicação controlada."], "fato explícito");
+  assert.equal(mNao.fixo, "Ana Souza. Informou que não faz uso de medicação controlada.");
+  assert.deepEqual(ab([R("medicacao", "sim_nao_texto", { sim: null })]).fatos, ["Nome: Ana Souza"], "em branco: nada");
+  const juntas = ab([R("saude", "sim_nao_texto", { sim: true, texto: "pressão alta" }), R("medicacao", "sim_nao_texto", { sim: false })]);
+  assert.equal(juntas.fixo, "Ana Souza. Informou que possui pressão alta. Informou que não faz uso de medicação controlada.");
+  assert.deepEqual(juntas.instrucoes, [REL.INSTRUCAO_SAUDE_SEPARADA], "a instrução não se repete");
+  // Entrevistas já finalizadas (pergunta combinada) continuam exatamente como estavam.
+  assert.equal(ab([R("saude_medicacao", "sim_nao_texto", { sim: false })]).fixo, "Ana Souza. Informou que não possui problemas de saúde e não faz uso de medicação controlada.");
+  assert.equal(ab([R("saude_medicacao", "sim_nao_texto", { sim: true, texto: "hipertensão" })]).fixo, "Ana Souza. Informou problema de saúde ou uso de medicação controlada: hipertensão.");
+  assert.deepEqual(ab([R("saude_medicacao", "sim_nao_texto", { sim: true, texto: "hipertensão" })]).instrucoes, [REL.INSTRUCAO_SAUDE_COMBINADA]);
+  // Interna continua interna: respostas marcadas como não visíveis nunca entram.
+  assert.deepEqual(ab([R("saude", "sim_nao_texto", { sim: true, texto: "asma" }, false), R("medicacao", "sim_nao_texto", { sim: false }, false)]).fatos, ["Nome: Ana Souza"]);
+});
+
+await ok("saúde separada: a IA só pode negar medicação se o fato 'Não faz uso de medicação controlada' existir; sem ele reprova; não inventa saúde nem medicação", () => {
+  const nao = blocoDe("abertura", [R("medicacao", "sim_nao_texto", { sim: false })]);
+  assert.deepEqual(validar(nao, "Ana Souza informou que não faz uso de medicação controlada."), [], "com o fato explícito: aceito");
+  assert.deepEqual(validar(nao, "Ana Souza informou que não faz o uso de medicação controlada."), []);
+  assert.deepEqual(validar(nao, "Ana Souza informou que não faz uso de medicação controlada e não possui problemas de saúde."), ["negacao_nova"], "a saúde não foi dita: sem negação inventada");
+  const soSaude = blocoDe("abertura", [R("saude", "sim_nao_texto", { sim: true, texto: "diabetes" })]);
+  assert.deepEqual(validar(soSaude, "Ana Souza informou que possui diabetes e não faz uso de medicação controlada."), ["negacao_nova"], "sem o fato de medicação: reprova");
+  assert.deepEqual(validar(soSaude, "Ana Souza informou que possui diabetes e usa medicação controlada."), ["medicacao_inventada"], "nem afirmar medicação sem o fato");
+  assert.deepEqual(validar(soSaude, "Ana Souza informou que possui diabetes."), []);
+  const semNada = blocoDe("abertura", [R("saude", "sim_nao_texto", { sim: false })]);
+  assert.deepEqual(validar(semNada, "Ana Souza informou que não possui problemas de saúde."), ["negacao_nova"], "saúde Não não é mencionada: a IA não pode negar");
+  assert.deepEqual(validar(semNada, "Ana Souza tem boa saúde."), ["saude_inventada"]);
+  const soMed = blocoDe("abertura", [R("medicacao", "sim_nao_texto", { sim: true, texto: "losartana" })]);
+  assert.deepEqual(validar(soMed, "Ana Souza informou que faz uso de medicação controlada: losartana."), []);
+  assert.deepEqual(validar(soMed, "Ana Souza informou que faz uso de medicação controlada, losartana, e não faz uso de outros remédios."), ["negacao_nova"]);
+  // A pergunta combinada antiga continua aceitando o que aceitava.
+  const antiga = blocoDe("abertura", [R("saude_medicacao", "sim_nao_texto", { sim: false })]);
+  assert.deepEqual(validar(antiga, "Ana Souza informou que não possui problemas de saúde e não faz uso de medicação controlada."), []);
+  assert.ok(RIA.SISTEMA_NARRACAO.includes(RIA.REGRA_NEGACAO));
 });
 
 await ok("negação: o prompt e o aviso de reforço trazem a regra nova, palavra por palavra", () => {

@@ -11,7 +11,7 @@ export const REGRA_NEGACAO =
 
 // Padrão da Salmazos para cada experiência (a validação exige). Vale no prompt e no aviso de reforço.
 export const REGRA_EXPERIENCIA =
-  "O parágrafo de cada experiência começa SEMPRE com 'Trabalhou na empresa X como Y', seguido de 'durante T' (se houver tempo) e 'no período de A a B' (se houver período).";
+  "O parágrafo de cada experiência começa SEMPRE com 'Trabalhou na empresa X como Y', seguido, NESTA ORDEM, de ', durante T' (se houver tempo) e ', no período de A a B' (se houver período), ou seja: 'Trabalhou na empresa X como Y, durante T, no período de A a B.' Nunca inverta: 'no período de A a B, durante T' está errado. Sem tempo, escreva só 'Trabalhou na empresa X como Y, no período de A a B.'";
 
 export const SISTEMA_NARRACAO =
   'Você é um especialista em recrutamento e seleção e redige o relatório de uma entrevista como um recrutador que apresenta a pessoa a um cliente: com voz natural, fluida e profissional. Essa voz é só o TOM: o conteúdo é limitado ao que foi respondido na entrevista. Escreva em português do Brasil, em terceira pessoa, sem tom de formulário, sem barras ("/") e sem dois-pontos desnecessários. Use frases completas e variadas.\n' +
@@ -24,7 +24,7 @@ export const SISTEMA_NARRACAO =
   '- "abertura": no estilo "{Nome}, {idade} anos, {estado civil como digitado}, {filhos}." seguido de "Informou que …" (saúde e medicação, cirurgia, vícios e com quem mora) em frases naturais. Não escreva onde a pessoa mora.\n' +
   '- "formacao": o sistema já escreve o rótulo "Formação | Conhecimentos:". Escreva SOMENTE o que vem depois dele (escolaridade e cursos, com a ortografia corrigida), sem repetir o rótulo.\n' +
   '- "sem_registro_e_carteira": o trabalho sem registro (diária ou freelancer) e o último registro em carteira. A pergunta sobre trabalho sem registro é no presente: quando a resposta é Sim, "Atualmente …" é permitido.\n' +
-  '- "exp_N": uma experiência, no estilo "Trabalhou na empresa X como Y durante T, no período de A a B." (use só o que os fatos trazem: sem período, sem tempo) e depois as atividades em texto corrido. ' + REGRA_EXPERIENCIA + '\n' +
+  '- "exp_N": uma experiência, no estilo "Trabalhou na empresa X como Y, durante T, no período de A a B." (use só o que os fatos trazem: sem período, sem tempo) e depois as atividades em texto corrido. ' + REGRA_EXPERIENCIA + '\n' +
   'Cirurgia: a pergunta é sobre cirurgia RECENTE. Quando os fatos disserem que a resposta foi Sim, escreva "cirurgia recente" no texto; nunca apenas "cirurgia".\n' +
   'Atividades: escreva em texto corrido SOMENTE o que foi digitado, variando a abertura ("Suas atividades envolviam…", "Era responsável por…", "Atuava na…"). Texto digitado curto vira parágrafo curto. Nunca complete com atividades típicas do cargo.\n' +
   'Exemplos do tom desejado (não copie os fatos): "Rodrigo Ewalt Yek, 45 anos, divorciado, sem filhos. Informou que não possui problemas de saúde, não faz o uso de medicação controlada e não possui vícios." e "Trabalhou na empresa Covolan Indústria Têxtil Ltda, no período de 02/10/2024 a 12/08/2025, no cargo de Tecelão III. Suas atividades envolviam a operação e o monitoramento de teares industriais na fabricação de tecidos."\n' +
@@ -115,6 +115,9 @@ export function motivoReprovacao(bloco: BlocoRelatorio, texto: string): string |
   if (contarNegacoes(t) > contarNegacoes(f)) return "negacao_nova";
   const usoNosFatos = negacoesDeUso(f);
   if (negacoesDeUso(t).some((n) => !usoNosFatos.includes(n))) return "negacao_uso";
+  // Saúde e medicação só aparecem no texto se estiverem nos fatos (a IA não afirma nem nega além deles).
+  if (/\b(medicac\w*|remedios?)\b/.test(t) && !/\b(medicac\w*|remedios?)\b/.test(semAcento(fatos))) return "medicacao_inventada";
+  if (/\bsaude\b/.test(t) && !/\bsaude\b/.test(semAcento(fatos))) return "saude_inventada";
   for (const p of PROIBIDAS) if (p.padrao.test(t) && !p.padrao.test(f)) return p.nome;
   const regra = regraViolada(texto);
   if (regra && !regraViolada(fatos)) return regra;
