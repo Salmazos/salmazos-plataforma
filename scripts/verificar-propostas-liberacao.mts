@@ -1,4 +1,4 @@
-// Liberação de MOT e TS para a diretoria/superuser, em empresa REAL, e o modo de TESTE permanente (R&S, MOT e TS). As rotas reais rodam contra o banco em memória
+// Liberação de MOT e TS para quem escreve em Propostas (vendedores inclusive), em empresa REAL; o que continua só da diretoria; e o modo de TESTE permanente (R&S, MOT e TS). As rotas reais rodam contra o banco em memória
 // do harness: nada toca o Supabase, nenhum número real é gasto, nada de IA nem de e-mail.
 // Rodar: HARNESS_COMPONENTES_REAIS=1 node --no-warnings --import ./scripts/harness-mot/register.mjs scripts/verificar-propostas-liberacao.mts
 import assert from "node:assert/strict";
@@ -12,6 +12,10 @@ import * as rotaPreviaMot from "@/app/api/comercial/propostas/mot/previa/route";
 import * as rotaPreviaTs from "@/app/api/comercial/propostas/ts/previa/route";
 import * as rotaEmpresas from "@/app/api/comercial/propostas/empresas/route";
 import * as rotaPainel from "@/app/api/comercial/propostas/painel/route";
+import * as rotaParMot from "@/app/api/comercial/propostas/mot/parametros/route";
+import * as rotaParTs from "@/app/api/comercial/propostas/ts/parametros/route";
+import * as rotaModelos from "@/app/api/comercial/propostas/modelos/route";
+import * as rotaModeloId from "@/app/api/comercial/propostas/modelos/[id]/route";
 import { hojeSaoPaulo } from "@/lib/comercial";
 import { MODELOS_ATIVOS } from "@/lib/propostas";
 import { MENSAGEM_MODELO_INDISPONIVEL } from "@/lib/propostaModelos";
@@ -30,6 +34,8 @@ async function caso(nome: string, fn: () => Promise<void> | void) {
 
 const U = "11111111-1111-4111-8111-111111111111";
 const G = "33333333-3333-4333-8333-333333333333", DC = "44444444-4444-4444-8444-444444444444", SUP = "77777777-7777-4777-8777-777777777777";
+const SUP2 = "88888888-8888-4888-8888-000000000001", SEM = "88888888-8888-4888-8888-000000000002", BLOQ = "88888888-8888-4888-8888-000000000003", ACOMP = "88888888-8888-4888-8888-000000000004";
+const MODELO_ID = "99999999-9999-4999-8999-000000000001";
 const EMP = "55555555-5555-4555-8555-000000000001", EMP_TESTE = "55555555-5555-4555-8555-000000000002";
 const HOJE = hojeSaoPaulo();
 const ANO = Number(HOJE.slice(0, 4));
@@ -56,8 +62,13 @@ function novoDb() {
       perfil(G, "u-g", "Gabriela Torres", "superuser", false), // diretoria SEM perfil comercial: sem Funil
       perfil(DC, "u-dc", "Diretora Comercial", "diretoria", true), // com Funil
       perfil(SUP, "u-sup", "Sergio Prado", "supervisor", true), // vendedor/supervisão: não é diretoria
+      perfil(SUP2, "u-sup2", "Vera Lima", "supervisor", true), // outro vendedor da mesma unidade
+      perfil(SEM, "u-sem", "Sem Aba", "analista", false), // sem a aba Propostas
+      perfil(BLOQ, "u-bloq", "Bruno Bloqueado", "supervisor", true), // perfil comercial, mas com a aba bloqueada
+      perfil(ACOMP, "u-acomp", "Diretora Que Acompanha", "diretoria", false), // só acompanha: não escreve
     ],
-    usuario_acesso_customizado: [{ analista_perfil_id: G, chave_aba: "comercial_propostas", liberado: true }],
+    usuario_acesso_customizado: [{ analista_perfil_id: G, chave_aba: "comercial_propostas", liberado: true }, { analista_perfil_id: BLOQ, chave_aba: "comercial_propostas", liberado: false }],
+    proposta_modelos_salvos: [],
     empresas_visitadas: [{ id: EMP, nome: "Pastifício Selmi", cliente_id: null, unidade_id: U }, { id: EMP_TESTE, nome: "Cliente de homologação", cliente_id: null, unidade_id: U }],
     empresas_teste: [{ empresa_id: EMP_TESTE, marcado_por: G, created_at: "2026-11-20T10:00:00Z" }],
     clientes: [], empresa_contatos: [], oportunidades: [], lembretes: [], oportunidade_interacoes: [], propostas: [], proposta_revisoes: [], proposta_historico: [], audit_logs: [],
@@ -129,69 +140,120 @@ await caso("MODELOS_ATIVOS segue ['RS'] e o interruptor de emergência do TS seg
   assert.equal(process.env.HARNESS_PROPOSTA_MOT ?? process.env.HARNESS_PROPOSTA_TS, undefined);
 });
 
-// ═══ Quem não é diretoria ═══
-await caso("NÃO DIRETORIA (supervisão com perfil comercial): não cria MOT nem TS em empresa real (400) nem de teste (404), não pré-visualiza (400), não gasta número; o R&S segue como sempre", async () => {
+// ═══ O que continua só da diretoria, e quem continua barrado ═══
+const semGanho = (corpo: unknown, rotulo: string) => assert.doesNotMatch(JSON.stringify(corpo), /ganho|justificativa|custo_total|custo_unit|custo_posto|preco_unit|preco_calculado|encargos_sobre/, rotulo);
+
+await caso("VENDEDOR não acessa os percentuais do MOT nem da Terceirização (ler e gravar 403, nada inserido) nem o painel de gestão", async () => {
   const db = novoDb();
-  for (const m of ["MOT", "TS"] as const) {
-    const r = await criar(db, "u-sup", m, EMP);
-    assert.equal(r.status, 400, m);
-    assert.equal(r.body.error, MENSAGEM_MODELO_INDISPONIVEL);
-    assert.equal((await criar(db, "u-sup", m, EMP_TESTE)).status, 404, m);
+  for (const [nome, rota] of [["MOT", rotaParMot], ["TS", rotaParTs]] as const) {
+    const ler = await chamar(db, "u-sup", rota.GET);
+    assert.equal(ler.status, 403, nome);
+    assert.deepEqual(Object.keys(ler.body), ["error"]);
+    assert.equal((await chamar(db, "u-sup", rota.POST, { metodo: "POST", corpo: { vigente_desde: HOJE } })).status, 403, nome);
   }
-  for (const r of [await previaMot(db, "u-sup"), await previaTs(db, "u-sup")]) {
-    assert.equal(r.status, 400);
-    assert.equal(r.body.error, MENSAGEM_MODELO_INDISPONIVEL);
-    assert.equal(r.body.data, undefined);
-  }
-  assert.equal(db.tabelas.propostas.length, 0);
-  assert.equal(real(db), SEMENTE);
-  const rs = await criar(db, "u-sup", "RS", EMP);
-  assert.equal(rs.status, 201, JSON.stringify(rs.body));
-  assert.equal(rs.body.data.numero, `SP-0072/${AA}`);
-});
-await caso("NÃO DIRETORIA: proposta MOT/TS que já fosse dele (ex.: quem deixou a diretoria) não é editada, nem só validade/A-C, nem pré-visualizada: 400 e nada é gravado", async () => {
-  const db = novoDb();
-  for (const m of ["MOT", "TS"] as const) {
-    const criada = await criar(db, "u-dc", m, EMP);
-    assert.equal(criada.status, 201, JSON.stringify(criada.body));
-    const id = criada.body.data.id;
-    proposta(db, id).vendedor_id = SUP;
-    const antes = structuredClone(proposta(db, id));
-    for (const corpo of [{ conteudo: conteudo(m, 300000) }, { validade_dias: 60 }, { aos_cuidados: "Outra pessoa" }]) {
-      const r = await editar(db, "u-sup", id, corpo);
-      assert.equal(r.status, 400, `${m} ${JSON.stringify(corpo)}`);
-      assert.equal(r.body.error, MENSAGEM_MODELO_INDISPONIVEL);
-    }
-    assert.deepEqual(proposta(db, id), antes);
-    if (m === "TS") assert.equal((await previaTs(db, "u-sup", { proposta_id: id })).status, 400);
-  }
+  assert.deepEqual([db.tabelas.proposta_mot_parametros.length, db.tabelas.proposta_ts_parametros.length], [1, 1]);
+  assert.equal((await chamar(db, "u-sup", rotaPainel.GET)).status, 403);
 });
 
-await caso("NÃO DIRETORIA dono de rascunho MOT/TS não marca como enviada (400): nada é gravado (situação, valor, revisão, histórico) e nada vai ao Funil, mesmo com perfil comercial; o R&S dele envia como sempre", async () => {
+await caso("VENDEDOR na TS: não informa ganho nem preço manual (403, nada criado nem número gasto); a prévia só traz preços; o ganho e as justificativas que já estejam gravados não saem em resposta nenhuma e sobrevivem à edição dele", async () => {
   const db = novoDb();
-  for (const m of ["MOT", "TS"] as const) {
-    const id = (await criar(db, "u-dc", m, EMP)).body.data.id;
-    proposta(db, id).vendedor_id = SUP;
-    const antes = structuredClone(db.tabelas);
-    const consultas = db.consultas.length;
-    const r = await enviar(db, "u-sup", id, { valor_estimado: 5000 });
-    assert.equal(r.status, 400, `${m} ${JSON.stringify(r.body)}`);
-    assert.equal(r.body.error, MENSAGEM_MODELO_INDISPONIVEL);
-    assert.deepEqual(db.consultas.slice(consultas).filter((q: any) => q.op !== "select"), [], "nenhuma escrita");
-    assert.deepEqual(db.tabelas, antes);
-    assert.equal(proposta(db, id).situacao, "rascunho");
-    assert.deepEqual([db.tabelas.oportunidades.length, db.tabelas.lembretes.length, db.tabelas.proposta_revisoes.length], [0, 0, 0]);
+  const comGanho = { ...conteudo("TS"), ganho_bp: 5000 };
+  const comManual = { servicos: [{ ...(conteudo("TS") as any).servicos[0], preco_manual_centavos: 100 }] };
+  for (const c of [comGanho, comManual]) {
+    assert.equal((await chamar(db, "u-sup", rotaLista.POST, { metodo: "POST", corpo: { modelo: "TS", empresa_visitada_id: EMP, conteudo: c } })).status, 403);
+    assert.equal((await previaTs(db, "u-sup", { conteudo: c })).status, 403);
   }
-  const rs = (await criar(db, "u-sup", "RS", EMP)).body.data.id;
-  const env = await enviar(db, "u-sup", rs, { valor_estimado: 3000 });
+  assert.deepEqual([db.tabelas.propostas.length, real(db)], [0, SEMENTE]);
+  const previa = await previaTs(db, "u-sup");
+  assert.equal(previa.status, 200, JSON.stringify(previa.body));
+  semGanho(previa.body, "prévia");
+
+  const criada = await criar(db, "u-sup", "TS", EMP);
+  assert.equal(criada.status, 201, JSON.stringify(criada.body));
+  const id = criada.body.data.id;
+  semGanho(criada.body, "criação");
+  Object.assign(proposta(db, id).conteudo, { ganho_bp: 5000, justificativa_ganho_minimo: "ZZTEST segredo" });
+  const det = await detalhe(db, "u-sup", id);
+  assert.equal(det.status, 200);
+  semGanho(det.body, "detalhe");
+  const ed = await editar(db, "u-sup", id, { conteudo: conteudo("TS", 250000) });
+  assert.equal(ed.status, 200, JSON.stringify(ed.body));
+  semGanho(ed.body, "edição");
+  assert.deepEqual([proposta(db, id).conteudo.ganho_bp, proposta(db, id).conteudo.justificativa_ganho_minimo], [5000, "ZZTEST segredo"]);
+  const env = await enviar(db, "u-sup", id);
   assert.equal(env.status, 200, JSON.stringify(env.body));
-  assert.deepEqual([proposta(db, rs).situacao, proposta(db, rs).valor_estimado, db.tabelas.oportunidades.length, db.tabelas.lembretes.length], ["enviada", 3000, 1, 1]);
+  semGanho(env.body, "envio");
+  semGanho((await detalhe(db, "u-sup", id)).body, "detalhe da revisão");
+});
+
+await caso("VENDEDOR abaixo do ganho mínimo é recusado (422) na prévia da edição, ao salvar e ao enviar, mesmo mandando justificativa; nada muda e nada vai ao Funil", async () => {
+  const db = novoDb();
+  const id = (await criar(db, "u-sup", "TS", EMP)).body.data.id;
+  proposta(db, id).conteudo.ganho_bp = 100; // abaixo do mínimo de 20%
+  const antes = structuredClone(db.tabelas);
+  for (const r of [await previaTs(db, "u-sup", { proposta_id: id }), await editar(db, "u-sup", id, { validade_dias: 60 }), await enviar(db, "u-sup", id)]) {
+    assert.equal(r.status, 422, JSON.stringify(r.body));
+    assert.match(r.body.error, /Só a diretoria pode liberar/);
+  }
+  assert.equal((await editar(db, "u-sup", id, { conteudo: { ...conteudo("TS"), justificativa_ganho_minimo: "ZZTEST" } })).status, 422);
+  assert.deepEqual(db.tabelas, antes);
+});
+
+for (const m of ["MOT", "TS"] as const) {
+  await caso(`VENDEDOR não abre ${m} de outro vendedor nem de teste: detalhe, PDF, edição, envio e prévia de edição 404; a lista não mostra; empresa de teste não aceita (404)`, async () => {
+    const db = novoDb();
+    const id = (await criar(db, "u-sup2", m, EMP)).body.data.id;
+    const teste = (await criar(db, "u-dc", m, EMP_TESTE)).body.data.id;
+    proposta(db, teste).vendedor_id = SUP; // mesmo sendo "dele", a flag de teste esconde
+    const antes = structuredClone(db.tabelas);
+    for (const alvo of [id, teste]) {
+      assert.equal((await detalhe(db, "u-sup", alvo)).status, 404);
+      assert.equal((await pdf(db, "u-sup", alvo)).status, 404);
+      assert.equal((await editar(db, "u-sup", alvo, { validade_dias: 60 })).status, 404);
+      assert.equal((await enviar(db, "u-sup", alvo)).status, 404);
+      if (m === "TS") assert.equal((await previaTs(db, "u-sup", { proposta_id: alvo })).status, 404);
+    }
+    assert.equal((await criar(db, "u-sup", m, EMP_TESTE)).status, 404);
+    assert.deepEqual((await listar(db, "u-sup", "?teste=1")).body.data, []);
+    assert.deepEqual(db.tabelas, antes);
+  });
+}
+
+await caso("SEM a aba Propostas (sem perfil comercial, ou bloqueado) a API direta responde 403 em tudo; quem só acompanha (diretoria sem escrita) não cria nem pré-visualiza (403); nada é gravado", async () => {
+  const db = novoDb();
+  for (const u of ["u-sem", "u-bloq"]) {
+    for (const m of ["MOT", "TS"] as const) assert.equal((await criar(db, u, m, EMP)).status, 403, `${u} ${m}`);
+    for (const r of [await previaMot(db, u), await previaTs(db, u), await listar(db, u), await chamar(db, u, rotaEmpresas.GET), await chamar(db, u, rotaParTs.GET),
+      await chamar(db, u, rotaModelos.GET, { url: "http://x/api?modelo=TS" }), await chamar(db, u, rotaModeloId.GET, { id: MODELO_ID })]) assert.equal(r.status, 403, u);
+  }
+  for (const m of ["MOT", "TS"] as const) assert.equal((await criar(db, "u-acomp", m, EMP)).status, 403, m);
+  assert.equal((await previaMot(db, "u-acomp")).status, 403);
+  assert.equal((await previaTs(db, "u-acomp")).status, 403);
+  assert.deepEqual([db.tabelas.propostas.length, real(db)], [0, SEMENTE]);
+  const id = (await criar(db, "u-sup", "MOT", EMP)).body.data.id;
+  for (const u of ["u-sem", "u-bloq"]) for (const r of [await detalhe(db, u, id), await pdf(db, u, id), await enviar(db, u, id)]) assert.equal(r.status, 403, u);
+  assert.equal(proposta(db, id).situacao, "rascunho");
+});
+
+await caso("MODELOS SALVOS: o vendedor lista e abre os de MOT e TS; não vê a tela de gestão, não cria, não altera nem arquiva (403, tabela intacta)", async () => {
+  const db = novoDb();
+  db.tabelas.proposta_modelos_salvos.push({ id: MODELO_ID, modelo: "MOT", nome: "ZZTEST modelo", convencao: null, data_base: null, ativo: true, updated_at: "2026-12-01T10:00:00Z", conteudo: conteudo("MOT") });
+  const antes = structuredClone(db.tabelas.proposta_modelos_salvos);
+  for (const m of ["MOT", "TS"]) assert.equal((await chamar(db, "u-sup", rotaModelos.GET, { url: `http://x/api?modelo=${m}` })).status, 200, m);
+  const um = await chamar(db, "u-sup", rotaModeloId.GET, { id: MODELO_ID });
+  assert.equal(um.status, 200, JSON.stringify(um.body));
+  assert.equal(um.body.data.nome, "ZZTEST modelo");
+  assert.equal((await chamar(db, "u-sup", rotaModelos.GET)).status, 403);
+  const origem = (await criar(db, "u-sup", "MOT", EMP)).body.data.id;
+  assert.equal((await chamar(db, "u-sup", rotaModelos.POST, { metodo: "POST", corpo: { proposta_id: origem, nome: "ZZTEST novo" } })).status, 403);
+  assert.equal((await chamar(db, "u-sup", rotaModeloId.PATCH, { metodo: "PATCH", id: MODELO_ID, corpo: { nome: "ZZTEST outro" } })).status, 403);
+  assert.deepEqual(db.tabelas.proposta_modelos_salvos, antes);
 });
 
 // ═══ Empresa REAL ═══
 for (const m of ["MOT", "TS"] as const) {
-  for (const [usuario, comFunil, sigla] of [["u-dc", true, "DC"], ["u-g", false, "GT"]] as const) {
-    await caso(`REAL ${m}, diretoria ${comFunil ? "COM" : "SEM"} perfil comercial: prévia, criar (número real), revisar, PDF sem marca TESTE, enviar com valor do servidor, nova revisão e ${comFunil ? "Funil acompanhando" : "NADA no Funil"}`, async () => {
+  for (const [usuario, perfilId, comFunil, sigla, quem] of [["u-sup", SUP, true, "SP", "vendedor"], ["u-dc", DC, true, "DC", "diretoria COM perfil comercial"], ["u-g", G, false, "GT", "diretoria SEM perfil comercial"]] as const) {
+    await caso(`REAL ${m}, ${quem}: prévia, criar (número real), revisar, PDF sem marca TESTE, enviar com valor do servidor, nova revisão e ${comFunil ? "Funil acompanhando" : "NADA no Funil"}`, async () => {
       const db = novoDb();
       const previa = m === "MOT" ? await previaMot(db, usuario) : await previaTs(db, usuario);
       assert.equal(previa.status, 200, JSON.stringify(previa.body));
@@ -219,7 +281,7 @@ for (const m of ["MOT", "TS"] as const) {
       if (comFunil) {
         assert.equal(db.tabelas.oportunidades.length, 1);
         const o = db.tabelas.oportunidades[0];
-        assert.deepEqual([o.etapa, o.valor_estimado, o.vendedor_id, o.empresa_visitada_id], ["proposta_enviada", valor0, DC, EMP]);
+        assert.deepEqual([o.etapa, o.valor_estimado, o.vendedor_id, o.empresa_visitada_id], ["proposta_enviada", valor0, perfilId, EMP]);
         assert.equal(proposta(db, id).oportunidade_id, o.id);
         assert.deepEqual(db.tabelas.lembretes.map((l: any) => [l.tipo, l.status]), [["retorno", "pendente"]]);
       } else {
@@ -241,10 +303,10 @@ for (const m of ["MOT", "TS"] as const) {
         assert.equal(p.status, 200);
         assert.ok(await semMarca(p.body), `PDF da Rev. ${r} sem TESTE`);
       }
-      // aparece na lista normal e no painel; o vendedor não vê a proposta da diretoria
+      // aparece na lista normal e no painel da diretoria; outro vendedor não vê
       assert.deepEqual((await listar(db, usuario)).body.data.map((x: any) => x.id), [id]);
-      assert.equal((await chamar(db, usuario, rotaPainel.GET)).body.total, 1);
-      assert.equal((await detalhe(db, "u-sup", id)).status, 404);
+      assert.equal((await chamar(db, "u-dc", rotaPainel.GET)).body.total, 1);
+      assert.equal((await detalhe(db, "u-sup2", id)).status, 404);
     });
   }
 }

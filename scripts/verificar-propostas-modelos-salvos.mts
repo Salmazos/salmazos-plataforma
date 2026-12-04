@@ -227,7 +227,7 @@ await caso("LISTA: só ativos da modalidade, sem conteúdo; sem ?modelo é a ges
   assert.equal((await salvar(db, null, {})).status, 401);
   assert.equal((await alterar(db, null, mTs, { nome: "x" })).status, 401);
 });
-await caso("QUEM NÃO É DIRETORIA (vendedor e supervisão com a aba): não cria, não edita, não arquiva (403, nada gravado) e, com MOT/TS fechados, não lista nem lê", async () => {
+await caso("QUEM NÃO É DIRETORIA (vendedor e supervisão com a aba): lista e abre os modelos de MOT/TS, mas não vê a gestão, não cria, não edita, não arquiva (403, nada gravado)", async () => {
   assert.deepEqual(MODELOS_ATIVOS, ["RS"]);
   const { db, ts, mTs } = await cenario();
   const antes = structuredClone(db.tabelas.proposta_modelos_salvos);
@@ -236,27 +236,24 @@ await caso("QUEM NÃO É DIRETORIA (vendedor e supervisão com a aba): não cria
     assert.equal((await salvar(db, u, { proposta_id: ts, nome: "ZZTEST outro" })).status, 403, u);
     assert.equal((await alterar(db, u, mTs, { nome: "ZZTEST renomeado" })).status, 403, u);
     assert.equal((await alterar(db, u, mTs, { arquivar: true })).status, 403, u);
-    assert.equal((await listar(db, u, "TS")).status, 403, u);
+    assert.equal((await listar(db, u, "TS")).status, 200, u);
     assert.equal((await listar(db, u)).status, 403, u);
-    assert.equal((await obter(db, u, mTs)).status, 404, u);
+    assert.equal((await obter(db, u, mTs)).status, 200, u);
   }
   assert.deepEqual(db.tabelas.proposta_modelos_salvos, antes);
   assert.equal(db.tabelas.audit_logs.length, logs);
 });
-await caso("SIGILO com o TS aberto a vendedor (chave só do harness): ele lista e usa o modelo, sem ganho, ganho mínimo nem preço; continua sem criar nem editar", async () => {
+await caso("SIGILO no TS aberto a vendedor (sem chave de harness): ele lista e usa o modelo, sem ganho, ganho mínimo nem preço; continua sem criar nem editar", async () => {
   const { db, ts, mTs } = await cenario();
-  process.env.HARNESS_PROPOSTA_TS = "1";
-  try {
-    const l = await listar(db, "u-v", "TS");
-    assert.equal(l.status, 200);
-    const m = await obter(db, "u-v", mTs);
-    assert.equal(m.status, 200);
-    semProibidos(m.body.data.conteudo);
-    assert.doesNotMatch(JSON.stringify([l.body, m.body]), /ganho|margem|SIGILO|preco/i);
-    assert.equal((await listar(db, "u-v")).status, 403, "a lista de gestão é só da diretoria");
-    assert.equal((await salvar(db, "u-v", { proposta_id: ts, nome: "ZZTEST v" })).status, 403);
-    assert.equal((await alterar(db, "u-v", mTs, { arquivar: true })).status, 403);
-  } finally { delete process.env.HARNESS_PROPOSTA_TS; }
+  const l = await listar(db, "u-v", "TS");
+  assert.equal(l.status, 200);
+  const m = await obter(db, "u-v", mTs);
+  assert.equal(m.status, 200);
+  semProibidos(m.body.data.conteudo);
+  assert.doesNotMatch(JSON.stringify([l.body, m.body]), /ganho|margem|SIGILO|preco/i);
+  assert.equal((await listar(db, "u-v")).status, 403, "a lista de gestão é só da diretoria");
+  assert.equal((await salvar(db, "u-v", { proposta_id: ts, nome: "ZZTEST v" })).status, 403);
+  assert.equal((await alterar(db, "u-v", mTs, { arquivar: true })).status, 403);
 });
 await caso("LEITURA filtra de novo: registro alterado por fora com ganho/CNPJ não devolve esses campos; registro quebrado responde 422", async () => {
   const { db, mTs } = await cenario();

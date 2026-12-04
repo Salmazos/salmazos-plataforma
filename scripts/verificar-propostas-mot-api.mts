@@ -380,7 +380,7 @@ await caso("R&S INALTERADO byte a byte: snapshot e conteúdo do PDF (v1 e v2) id
 });
 
 // ═══ 3) Modelo desligado em produção ═════════════════════════════════════════
-await caso("MODELOS_ATIVOS = [\"RS\"] e o MOT NÃO está disponível sem a chave nem sem o contexto {gestor, teste}: validarConteudo/modeloDisponivel recusam; a API recusa criar MOT para o vendedor (400 'Modelo ainda não disponível.'); só gestor + empresa de teste cria (2D)", async () => {
+await caso("MODELOS_ATIVOS = [\"RS\"] e o MOT NÃO está disponível sem a chave nem sem o contexto de quem pede: validarConteudo/modeloDisponivel recusam; pela API quem escreve em Propostas cria (número real)", async () => {
   assert.deepEqual(MODELOS_ATIVOS, ["RS"]);
   const db = novoDb();
   await comMot(async () => {
@@ -388,15 +388,12 @@ await caso("MODELOS_ATIVOS = [\"RS\"] e o MOT NÃO está disponível sem a chave
     assert.equal(modeloDisponivel("TS"), false);
     assert.equal(modeloDisponivel("RS"), true);
     assert.deepEqual(validarConteudo("MOT", conteudoMot()), { ok: false, error: MENSAGEM_MODELO_INDISPONIVEL });
+    assert.equal(modeloDisponivel("MOT", { podeEscrever: false }), false);
     const r = await criar(db, "u-v");
-    assert.equal(r.status, 400);
-    assert.equal(r.body.error, MENSAGEM_MODELO_INDISPONIVEL);
-    assert.equal(db.tabelas.propostas.length, 0);
-    assert.equal(db.rpcChamadas.length, 0);
-    assert.equal(ultimoUnico(db), ULTIMO_UNICO, "contador único intacto");
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.equal(r.body.data.teste, false);
+    assert.equal(ultimoUnico(db), ULTIMO_UNICO + 1);
     assert.equal(contadorDe(db, "proposta_contadores", "MOT"), ULTIMO_UNICO, "contador legado do MOT congelado");
-    // Etapa 2D: a ÚNICA exceção é gestor + empresa de teste (a trava completa está em verificar-propostas-mot-telas.mts).
-    assert.equal((await criar(db, "u-g", {}, EMP_TESTE)).status, 201);
   }, {});
 });
 await caso("a chave do harness NUNCA liga o MOT em produção: NODE_ENV=production, VERCEL_ENV, VERCEL e valores diferentes de '1' mantêm o MOT desligado", async () => {
@@ -407,8 +404,6 @@ await caso("a chave do harness NUNCA liga o MOT em produção: NODE_ENV=producti
     await comMot(async () => {
       assert.equal(chaveHarnessMotLigada(), false, JSON.stringify(env));
       assert.equal(modeloDisponivel("MOT"), false, JSON.stringify(env));
-      const db = novoDb();
-      assert.equal((await criar(db, "u-v")).status, 400, JSON.stringify(env));
       assert.equal(validarConteudo("MOT", conteudoMot()).ok, false);
     }, env);
   }
@@ -416,7 +411,7 @@ await caso("a chave do harness NUNCA liga o MOT em produção: NODE_ENV=producti
   // O TS segue desligado com a chave ligada (a chave é só do MOT).
   await comMot(() => assert.equal(modeloDisponivel("TS"), false));
 });
-await caso("fonte: MODELOS_ATIVOS continua literalmente [\"RS\"], sem ler ambiente; a tela Nova proposta decide o 'Em breve' por MODELOS_ATIVOS (o 'Em teste' do gestor é a única exceção, e o servidor confere de novo)", () => {
+await caso("fonte: MODELOS_ATIVOS continua literalmente [\"RS\"], sem ler ambiente; a tela Nova proposta não lê a chave do harness nem decide por modeloDisponivel, e o servidor confere de novo", () => {
   const propostas = fs.readFileSync("src/lib/propostas.ts", "utf8");
   assert.match(propostas, /export const MODELOS_ATIVOS: ModeloProposta\[\] = \["RS"\];/);
   assert.equal(MODELOS_PROPOSTA.MOT.ativo, false);

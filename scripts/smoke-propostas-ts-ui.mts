@@ -120,17 +120,16 @@ const preencher = async (fn: (v: CamposTsForm) => CamposTsForm) => { await act(a
 const dasPrevias = () => chamadas.filter((c) => c.url.endsWith("/ts/previa"));
 
 // ═══ Trava de acesso (não muda na 2D) ═══════════════════════════════════════════
-await caso("ACESSO: MODELOS_ATIVOS continua ['RS']; o PDF do TS está disponível (2E); TS só para o gestor, em empresa real ou de teste (ou chave de harness fora de produção)", () => {
+await caso("ACESSO: MODELOS_ATIVOS continua ['RS']; o PDF do TS está disponível (2E); TS para quem escreve em Propostas, em empresa real ou de teste (ou chave de harness fora de produção)", () => {
   assert.deepEqual(MODELOS_ATIVOS, ["RS"]);
   assert.equal(PDF_TS_DISPONIVEL, true);
   const antes = process.env.HARNESS_PROPOSTA_TS;
   delete process.env.HARNESS_PROPOSTA_TS;
   try {
-    assert.equal(modeloDisponivel("TS", { gestor: false, teste: true }), false);
-    assert.equal(modeloDisponivel("TS", { gestor: false, teste: false }), false);
+    assert.equal(modeloDisponivel("TS", { podeEscrever: false }), false);
     assert.equal(modeloDisponivel("TS"), false);
-    assert.equal(modeloDisponivel("TS", { gestor: true, teste: false }), true);
-    assert.equal(modeloDisponivel("TS", { gestor: true, teste: true }), true);
+    assert.equal(modeloDisponivel("TS", { podeEscrever: true, teste: false }), true);
+    assert.equal(modeloDisponivel("TS", { podeEscrever: true, teste: true }), true);
   } finally { process.env.HARNESS_PROPOSTA_TS = antes; }
 });
 
@@ -590,14 +589,16 @@ const digitarNovo = async (r: TestRenderer.ReactTestRenderer, nome: string, sala
   await act(async () => { r.root.findAllByType(CampoMoeda)[0].props.onChange(salario); });
   await esperar(DEBOUNCE);
 };
-await caso("NOVA PROPOSTA (vendedor): TS segue 'Em breve' e desabilitado, mesmo com empresa escolhida; só o R&S está disponível", async () => {
+await caso("NOVA PROPOSTA (vendedor): TS 'Disponível' e habilitado; o formulário abre sem campo de ganho, preço manual nem aviso 'Só a diretoria'", async () => {
   servidor.gestor = false;
   try {
     const { r } = await montarNova(false, [EMPRESA_REAL]);
     await escolherEmpresa(r, "Pastifício Selmi");
-    assert.match(txt(botaoModelo(r, "TS")), /Em breve/);
-    assert.equal(botaoModelo(r, "TS").props.disabled, true);
+    assert.match(txt(botaoModelo(r, "TS")), /Disponível/);
+    assert.equal(botaoModelo(r, "TS").props.disabled, false);
+    await clicar(botaoModelo(r, "TS"));
     assert.match(textoDe(r), /CNPJ do cliente/);
+    assert.doesNotMatch(textoDe(r), /Só a diretoria|Ganho sobre o custo|Preço manual/);
   } finally { servidor.gestor = true; }
 });
 await caso("NOVA PROPOSTA (gestor): TS 'Disponível' em empresa real e de teste; o aviso TESTE-TS só aparece na empresa de teste", async () => {
@@ -611,11 +612,6 @@ await caso("NOVA PROPOSTA (gestor): TS 'Disponível' em empresa real e de teste;
   await clicar(botoes(r).find((b) => txt(b).includes("Trocar empresa")));
   await escolherEmpresa(r, "cliente teste");
   assert.match(textoDe(r), /TESTE-TS/);
-  // quem NÃO é gestor segue bloqueado nas duas empresas
-  const semGestao = await montarNova(false, [EMPRESA_REAL]);
-  await escolherEmpresa(semGestao.r, "Pastifício Selmi");
-  assert.equal(botaoModelo(semGestao.r, "TS").props.disabled, true, "não gestor");
-  assert.match(txt(botaoModelo(semGestao.r, "TS")), /Em breve/);
 });
 await caso("NOVA PROPOSTA (gestor, empresa de teste): cria com POST de modelo TS, dinheiro em CENTAVOS, conteúdo que o servidor aceita, e vai para o detalhe", async () => {
   const { r, navegou } = await montarNova(true, [EMPRESA_TESTE]);

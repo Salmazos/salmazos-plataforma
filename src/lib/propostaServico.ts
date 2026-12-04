@@ -312,7 +312,7 @@ export async function snapshotParaPdf(svc: Svc, p: PropostaLinha, revisao: numbe
 export async function criarRascunho(svc: Svc, ctx: ContextoPropostas, d: z.infer<typeof propostaCreateSchema>): Promise<Resultado<PropostaLinha>> {
   if (!ctx.podeEscrever) return falha(403, MSG_SO_ACOMPANHA_PROPOSTAS);
   if (!ctx.unidadeId) return falha(400, "Seu perfil não tem unidade definida.");
-  // MOT e TS fora da chave do harness: só o gestor; a conferência fica para depois de ler a empresa (abaixo).
+  // MOT e TS fora da chave do harness: dependem de quem pede; a conferência fica para depois de ler a empresa (abaixo).
   const modeloLivre = modeloDisponivel(d.modelo);
   if (!modeloLivre && d.modelo !== "MOT" && d.modelo !== "TS") return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
   let conteudo = modeloLivre ? validarConteudo(d.modelo, d.conteudo) : null;
@@ -326,8 +326,8 @@ export async function criarRascunho(svc: Svc, ctx: ContextoPropostas, d: z.infer
   const teste = marca.teste;
   if (teste && !ctx.gestor) return falha(404, "Empresa não encontrada na Carteira da sua unidade.");
   if (!modeloLivre) {
-    if (!modeloDisponivel(d.modelo, { gestor: ctx.gestor, teste })) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
-    conteudo = validarConteudo(d.modelo, d.conteudo, { gestor: ctx.gestor, teste });
+    if (!modeloDisponivel(d.modelo, ctx)) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
+    conteudo = validarConteudo(d.modelo, d.conteudo, ctx);
     if (!conteudo.ok) return falha(400, conteudo.error);
   }
   if (!conteudo || !conteudo.ok) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
@@ -389,11 +389,11 @@ export async function editarProposta(svc: Svc, ctx: ContextoPropostas, p: Propos
   if (!modo) return falha(409, `Uma proposta ${ROTULO_SITUACAO[p.situacao as SituacaoProposta].toLowerCase()} não pode mais ser editada.`);
   if (d.updated_at !== p.updated_at) return falha(409, "A proposta foi alterada desde que você a abriu. Recarregue e tente de novo.");
   // A trava vale para QUALQUER edição de MOT/TS, não só quando o conteúdo vem junto (validade ou A/C também gravam e podem emitir revisão).
-  if (!modeloDisponivel(p.modelo, { gestor: ctx.gestor, teste: p.teste === true })) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
+  if (!modeloDisponivel(p.modelo, ctx)) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
 
   let conteudo = p.conteudo;
   if (d.conteudo !== undefined) {
-    const v = validarConteudo(p.modelo, d.conteudo, { gestor: ctx.gestor, teste: p.teste === true });
+    const v = validarConteudo(p.modelo, d.conteudo, ctx);
     if (!v.ok) return falha(400, v.error);
     conteudo = v.data;
   }
@@ -716,7 +716,7 @@ export async function mudarSituacao(svc: Svc, ctx: ContextoPropostas, p: Propost
   }
   if (!podeTransicionar(de, para)) return falha(409, `Não é possível passar de ${ROTULO_SITUACAO[de]} para ${ROTULO_SITUACAO[para]}.`);
   // Entregar ao cliente segue a mesma trava de criar e editar (além da de dono, conferida pela rota): antes de qualquer gravação ou efeito no Funil.
-  if (para === "enviada" && !modeloDisponivel(p.modelo, { gestor: ctx.gestor, teste: p.teste === true })) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
+  if (para === "enviada" && !modeloDisponivel(p.modelo, ctx)) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
 
   // TS: trava de emergência (PDF_TS_DISPONIVEL): bloqueia sem gravar nada (nem situação, nem Funil, nem revisão).
   if (para === "enviada" && p.modelo === "TS" && !PDF_TS_DISPONIVEL) return falha(409, MSG_PDF_TS_INDISPONIVEL);
@@ -817,12 +817,12 @@ export async function mudarSituacao(svc: Svc, ctx: ContextoPropostas, p: Propost
 }
 
 // ── Prévia do cálculo do MOT (não grava nada) ───────────────────────────────────────────────────────────────────────────────────
-// Só quem pode usar o MOT (gestor com direito de escrever) vê o cálculo enquanto preenche. Usa os percentuais vigentes HOJE (a mesma leitura da criação/envio) e a mesma
+// Só quem pode usar o MOT (direito de escrever em Propostas) vê o cálculo enquanto preenche. Usa os percentuais vigentes HOJE (a mesma leitura da criação/envio) e a mesma
 // montarSnapshotMot; sem percentuais vigentes devolve o mesmo 409 do servidor. Os percentuais não saem: só os valores de cada linha.
 export async function previaMot(svc: Svc, ctx: ContextoPropostas, salarios: (number | null)[]): Promise<Resultado<PreviaMot>> {
   if (!ctx.podeEscrever) return falha(403, MSG_SO_ACOMPANHA_PROPOSTAS);
   // O resultado revela o preço calculado com os percentuais: a mesma trava da criação.
-  if (!modeloDisponivel("MOT", { gestor: ctx.gestor })) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
+  if (!modeloDisponivel("MOT", ctx)) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
   const par = await parametrosMotVigentes(svc, hojeSaoPaulo());
   if (!par.ok) return par;
   try {
@@ -860,7 +860,7 @@ export async function planilhaMotDaProposta(svc: Svc, p: PropostaLinha): Promise
 }
 
 // ── Prévia e detalhe do TS ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-// A prévia mostra o cálculo enquanto o gestor preenche, SEM gravar nada: o servidor aplica as mesmas regras da criação (privilégios, preço configurado) e devolve só
+// A prévia mostra o cálculo enquanto a pessoa preenche, SEM gravar nada: o servidor aplica as mesmas regras da criação (privilégios, preço configurado) e devolve só
 // o que o perfil pode ver (vendedor: só preços; gestor: custo, ganho e quais serviços ficaram abaixo do mínimo).
 export interface PreviaTs {
   planilha: PlanilhaTsTela;
@@ -873,10 +873,8 @@ export async function previaTs(
   svc: Svc, ctx: ContextoPropostas, conteudoBruto: unknown, salva?: { proposta: PropostaLinha; posicoes?: unknown }
 ): Promise<Resultado<PreviaTs>> {
   if (!ctx.podeEscrever) return falha(403, MSG_SO_ACOMPANHA_PROPOSTAS);
-  // Sem empresa escolhida a prévia vale para quem poderia criar TS de teste (gestor) ou pela chave do harness.
-  const contexto = { gestor: ctx.gestor, teste: salva ? salva.proposta.teste === true : true };
-  if (!modeloDisponivel("TS", contexto)) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
-  const v = validarConteudo("TS", conteudoBruto, contexto);
+  if (!modeloDisponivel("TS", ctx)) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
+  const v = validarConteudo("TS", conteudoBruto, ctx);
   if (!v.ok) return falha(400, v.error);
   let conteudo = v.data as ConteudoTs;
   let anterior: ConteudoTs | null = null;

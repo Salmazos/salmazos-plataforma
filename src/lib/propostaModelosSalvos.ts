@@ -29,7 +29,7 @@ export interface ModeloSalvoCompleto extends ModeloSalvoResumo {
 
 // Quem usa um modelo é quem pode criar proposta daquela modalidade. A diretoria também lê para administrar, mesmo sem direito de criar.
 export function podeUsarModeloSalvo(ctx: { gestor: boolean; podeEscrever: boolean }, modelo: ModalidadeSalva): boolean {
-  return ctx.gestor || (ctx.podeEscrever && modeloDisponivel(modelo));
+  return ctx.gestor || modeloDisponivel(modelo, ctx);
 }
 
 // ── Limpeza: LISTA PERMITIDA ────────────────────────────────────────────────────────────────────────────────────────────────────

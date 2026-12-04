@@ -266,7 +266,7 @@ await caso("prévia: percentuais cadastrados com defeito → 500 claro ('Avise a
   assert.equal(r.status, 500);
   assert.match(r.body.error, /Avise a diretoria/);
 });
-await caso("prévia: acesso — sem login 401; sem acesso a Propostas 403; só acompanha (diretoria sem perfil comercial nem liberação) 403 'só acompanha'; quem escreve e é diretoria 200; quem escreve e NÃO é diretoria 400", async () => {
+await caso("prévia: acesso — sem login 401; sem acesso a Propostas 403; só acompanha (diretoria sem perfil comercial nem liberação) 403 'só acompanha'; quem escreve (diretoria ou vendedor) 200, sem percentuais na resposta", async () => {
   const db = dbComLeitor();
   const corpo = { salarios_centavos: [100000] };
   assert.equal((await previa(db, null, corpo)).status, 401);
@@ -276,12 +276,9 @@ await caso("prévia: acesso — sem login 401; sem acesso a Propostas 403; só a
   assert.equal(leitor.body.error, "Seu perfil só acompanha as propostas, não cria.");
   assert.equal(leitor.body.data, undefined);
   for (const u of ["u-g", "u-gc"]) assert.equal((await previa(db, u, corpo)).status, 200, u);
-  const consultas = db.rpcChamadas.length;
   const vendedor = await previa(db, "u-v", corpo);
-  assert.equal(vendedor.status, 400);
-  assert.equal(vendedor.body.error, MENSAGEM_MODELO_INDISPONIVEL);
-  assert.equal(vendedor.body.data, undefined, "nenhum valor sai");
-  assert.equal(db.rpcChamadas.length, consultas, "recusado antes de ler os percentuais");
+  assert.equal(vendedor.status, 200, JSON.stringify(vendedor.body));
+  assert.doesNotMatch(JSON.stringify(vendedor.body), /_bp|percentual/);
 });
 await caso("prévia usa a vigência de HOJE: uma vigência futura não entra, e uma vigência que começa hoje passa a valer", async () => {
   const db = novoDb({ proposta_mot_parametros: [PARAMETROS_SEED(), { ...PARAMETROS_SEED(), id: "futura", vigente_desde: mais(30), taxa_administrativa_bp: 5000 }] });
@@ -293,40 +290,40 @@ await caso("prévia usa a vigência de HOJE: uma vigência futura não entra, e 
 });
 
 // ═══ 2) Trava: MOT só para o gestor ═════════════════════════
-await caso("trava (unidade): modeloDisponivel('MOT' e 'TS') só é true para o GESTOR, em empresa real ou de teste; quem não é gestor é sempre false, com qualquer empresa; a chave do MOT não liga o TS; R&S sempre", () => comMot(async () => {
+await caso("trava (unidade): modeloDisponivel('MOT' e 'TS') só é true para quem ESCREVE em Propostas, em empresa real ou de teste; ser gestor sem escrever não basta; a chave do MOT não liga o TS; R&S sempre", () => comMot(async () => {
   for (const m of ["MOT", "TS"]) {
-    for (const ctx of [{ gestor: true, teste: true }, { gestor: true, teste: false }, { gestor: true }]) assert.equal(modeloDisponivel(m, ctx), true, `${m} ${JSON.stringify(ctx)}`);
-    for (const ctx of [{ gestor: false, teste: true }, { gestor: false, teste: false }, { gestor: false }, { teste: true }, {}, undefined]) assert.equal(modeloDisponivel(m, ctx as any), false, `${m} ${JSON.stringify(ctx)}`);
+    for (const ctx of [{ podeEscrever: true, teste: true }, { podeEscrever: true, teste: false }, { podeEscrever: true }]) assert.equal(modeloDisponivel(m, ctx), true, `${m} ${JSON.stringify(ctx)}`);
+    for (const ctx of [{ podeEscrever: false, teste: true }, { podeEscrever: false }, { gestor: true }, { teste: true }, {}, undefined]) assert.equal(modeloDisponivel(m, ctx as any), false, `${m} ${JSON.stringify(ctx)}`);
   }
   assert.equal(modeloDisponivel("RS"), true);
-  assert.equal(modeloDisponivel("RS", { gestor: false, teste: false }), true);
-  assert.equal(modeloDisponivel("XX", { gestor: true, teste: true }), false);
-  assert.deepEqual(MODELOS_ATIVOS, ["RS"], "MODELOS_ATIVOS continua só com o R&S: o MOT não é de todos");
+  assert.equal(modeloDisponivel("RS", { podeEscrever: false, teste: false }), true);
+  assert.equal(modeloDisponivel("XX", { podeEscrever: true, teste: true }), false);
+  assert.deepEqual(MODELOS_ATIVOS, ["RS"], "MODELOS_ATIVOS continua só com o R&S: o MOT depende de quem pede");
   assert.equal(validarConteudo("MOT", conteudoMot()).ok, false);
-  assert.equal(validarConteudo("MOT", conteudoMot(), { gestor: true, teste: true }).ok, true);
-  assert.equal(validarConteudo("MOT", conteudoMot(), { gestor: true, teste: false }).ok, true);
-  assert.equal(validarConteudo("MOT", conteudoMot(), { gestor: false, teste: false }).ok, false);
+  assert.equal(validarConteudo("MOT", conteudoMot(), { podeEscrever: true, teste: true }).ok, true);
+  assert.equal(validarConteudo("MOT", conteudoMot(), { podeEscrever: true, teste: false }).ok, true);
+  assert.equal(validarConteudo("MOT", conteudoMot(), { podeEscrever: false, teste: false }).ok, false);
 }, {}));
-await caso("trava (API, SEM chave do harness): vendedor recusado em empresa real (400) e em empresa de teste (404, ela nem existe para ele); nada é criado e nenhum número é gasto", async () => {
+await caso("trava (API, SEM chave do harness): quem só acompanha é recusado (403) e o vendedor não usa empresa de teste (404, ela nem existe para ele): nada é criado nem número gasto; em empresa real o vendedor cria", async () => {
   const db = dbComLeitor();
   await comMot(async () => {
-    const real = await criar(db, "u-v");
-    assert.equal(real.status, 400);
-    assert.equal(real.body.error, MENSAGEM_MODELO_INDISPONIVEL);
-    const teste = await criar(db, "u-v", {}, EMP_TESTE);
-    assert.equal(teste.status, 404);
+    assert.equal((await criar(db, "u-leitor")).status, 403);
+    assert.equal((await criar(db, "u-v", {}, EMP_TESTE)).status, 404);
     assert.equal(db.tabelas.propostas.length, 0);
     assert.equal(db.rpcChamadas.length, 0);
     assert.equal(ultimoUnico(db), ULTIMO_UNICO);
-    assert.equal(contadorDe(db, "proposta_contadores", "MOT"), ULTIMO_UNICO, "contador legado congelado");
     assert.equal(db.tabelas.proposta_contadores_teste.length, 0);
+    const real = await criar(db, "u-v");
+    assert.equal(real.status, 201, JSON.stringify(real.body));
+    assert.equal(real.body.data.teste, false);
+    assert.equal(ultimoUnico(db), ULTIMO_UNICO + 1);
+    assert.equal(contadorDe(db, "proposta_contadores", "MOT"), ULTIMO_UNICO, "contador legado congelado");
   }, {});
 });
-await caso("trava (API, SEM chave do harness): GESTOR cria em empresa REAL (número real) e em empresa de TESTE (TESTE-MOT-0001/aa, sem gastar o real); o vendedor segue recusado e não gasta número", async () => {
+await caso("trava (API, SEM chave do harness): GESTOR cria em empresa REAL (número real) e em empresa de TESTE (TESTE-MOT-0001/aa, sem gastar o real); o vendedor não usa a de teste", async () => {
   const db = dbComLeitor();
   await comMot(async () => {
-    // o vendedor primeiro: nada é criado e nenhum número sai
-    assert.equal((await criar(db, "u-v")).status, 400);
+    // o vendedor primeiro, na empresa de teste: nada é criado e nenhum número sai
     assert.equal((await criar(db, "u-v", {}, EMP_TESTE)).status, 404);
     assert.equal(db.tabelas.propostas.length, 0);
     assert.equal(db.rpcChamadas.length, 0);
@@ -357,18 +354,19 @@ await caso("trava (API, SEM chave do harness): GESTOR cria em empresa REAL (núm
     assert.equal(ultimoUnico(db), ULTIMO_UNICO + 1);
   }, {});
 });
-await caso("trava em PRODUÇÃO (NODE_ENV=production / VERCEL_ENV=production + chave do harness ligada): a chave é ignorada e o vendedor segue recusado (400 na empresa real, 404 na de teste); o gestor passa nas duas", async () => {
+await caso("trava em PRODUÇÃO (NODE_ENV=production / VERCEL_ENV=production + chave do harness ligada): a chave é ignorada; o vendedor cria na empresa real (liberação de verdade) e segue sem a de teste (404); o gestor passa nas duas", async () => {
   for (const env of [{ HARNESS_PROPOSTA_MOT: "1", NODE_ENV: "production" }, { HARNESS_PROPOSTA_MOT: "1", VERCEL_ENV: "production", VERCEL: "1" }] as Record<string, string>[]) {
     const db = dbComLeitor();
     await comMot(async () => {
       assert.equal(chaveHarnessMotLigada(), false);
-      assert.equal((await criar(db, "u-v")).status, 400, "vendedor, empresa real");
+      assert.equal((await criar(db, "u-leitor")).status, 403, "quem só acompanha");
       assert.equal((await criar(db, "u-v", {}, EMP_TESTE)).status, 404, "vendedor, empresa de teste");
-      assert.equal((await previa(db, "u-v", { salarios_centavos: [100000] })).status, 400, "vendedor, prévia");
+      assert.equal((await previa(db, "u-v", { salarios_centavos: [100000] })).status, 200, "vendedor, prévia");
       assert.equal(db.tabelas.propostas.length, 0);
+      assert.equal((await criar(db, "u-v")).status, 201, "vendedor, empresa real");
       assert.equal((await criar(db, "u-g")).status, 201, "gestor, empresa real");
       assert.equal((await criar(db, "u-g", {}, EMP_TESTE)).status, 201, "gestor, empresa de teste");
-      assert.deepEqual(db.tabelas.propostas.map((x: any) => x.teste), [false, true]);
+      assert.deepEqual(db.tabelas.propostas.map((x: any) => x.teste), [false, false, true]);
     }, env);
   }
 });
@@ -392,22 +390,16 @@ await caso("trava: R&S não muda — vendedor cria R&S normalmente (VE-... real)
     assert.match(mistura.body.error, /pelo menos uma função/);
   }, {});
 });
-await caso("trava: proposta MOT de VENDEDOR (linha antiga/semeada) não pode ser editada fora do harness (400 'Modelo ainda não disponível.'); a de TESTE edita normalmente pelo gestor dono", async () => {
+await caso("edição: o vendedor edita a própria proposta MOT real (conteúdo, validade e A/C), sem chave de harness; a de TESTE edita normalmente pelo gestor dono", async () => {
   const db = dbComLeitor();
   await comMot(async () => {
     const teste = await criar(db, "u-g", {}, EMP_TESTE);
     const ed = await patch(db, "u-g", teste.body.data.id, { conteudo: conteudoMot({ funcoes: [funcao(), funcao({ area: "ADMINISTRATIVO", salario_centavos: 250000 })] }) });
     assert.equal(ed.status, 200, JSON.stringify(ed.body));
     assert.equal(ed.body.data.conteudo.funcoes.length, 2);
-    // proposta MOT de quem não é diretoria (só existe por semente/harness): sem a chave, a edição é recusada
-    const real = (await comMot(async () => criar(db, "u-v"), { HARNESS_PROPOSTA_MOT: "1" })).body.data;
-    const recusada = await patch(db, "u-v", real.id, { conteudo: conteudoMot() });
-    assert.equal(recusada.status, 400);
-    assert.equal(recusada.body.error, MENSAGEM_MODELO_INDISPONIVEL);
-    // sem mandar o conteúdo (só validade ou A/C) também é recusado, e nada é gravado
-    const antes = structuredClone(proposta(db, real.id));
-    for (const corpo of [{ validade_dias: 30 }, { aos_cuidados: "Outra pessoa" }]) assert.equal((await patch(db, "u-v", real.id, corpo)).status, 400, JSON.stringify(corpo));
-    assert.deepEqual(proposta(db, real.id), antes);
+    const real = (await criar(db, "u-v")).body.data;
+    for (const corpo of [{ conteudo: conteudoMot() }, { validade_dias: 30 }, { aos_cuidados: "Outra pessoa" }]) assert.equal((await patch(db, "u-v", real.id, corpo)).status, 200, JSON.stringify(corpo));
+    assert.deepEqual([proposta(db, real.id).validade_dias, proposta(db, real.id).aos_cuidados], [30, "Outra pessoa"]);
   }, {});
 });
 
@@ -511,23 +503,23 @@ await caso("percentuais (API da aba): só gestor lê e grava (vendedor 403); dat
 });
 
 // ═══ 6) Ligações das telas (fonte) ═══════════════════════════════════════════
-await caso("fonte: a aba 'Percentuais do MOT' só existe dentro do bloco do gestor e só renderiza com gestor; a tela Nova proposta só habilita o MOT para o gestor; a prévia do MOT tem a trava no servidor; MODELOS_ATIVOS segue literalmente [\"RS\"]", () => {
+await caso("fonte: a aba 'Percentuais do MOT' só existe dentro do bloco do gestor e só renderiza com gestor; a tela Nova proposta habilita o MOT para quem a abre (só quem escreve); a prévia do MOT tem a trava no servidor; MODELOS_ATIVOS segue literalmente [\"RS\"]", () => {
   const lista = fs.readFileSync("src/components/propostas/PropostasListaClient.tsx", "utf8");
   const bloco = lista.slice(lista.indexOf("{gestor && ("), lista.indexOf("{gestor && (") + 700);
   assert.ok(bloco.includes('setAba("percentuais")') && bloco.includes("Percentuais do MOT"));
   assert.ok(lista.includes('aba === "percentuais" && gestor ? <PercentuaisMotAdmin />'));
   assert.equal((lista.match(/Percentuais do MOT/g) ?? []).length, 1);
   const nova = fs.readFileSync("src/components/propostas/PropostaNovaClient.tsx", "utf8");
-  assert.ok(nova.includes('const liberado = (m: ModeloProposta) => MODELOS_ATIVOS.includes(m) || (gestor && (m === "MOT" || m === "TS"));'));
+  assert.ok(nova.includes('const liberado = (m: ModeloProposta) => MODELOS_ATIVOS.includes(m) || m === "MOT" || m === "TS";'));
   assert.ok(nova.includes('const modeloAtual: ModeloProposta = liberado(modelo) ? modelo : "RS";'));
   assert.ok(nova.includes("const ativo = liberado(m);"));
   assert.ok(nova.includes('"Em breve"') && !nova.includes('"Em teste"'));
   // o modo de TESTE continua na tela: o botão de marcar a empresa e o aviso próprio
   assert.ok(nova.includes("Marcar como empresa de teste") && nova.includes("TESTE-MOT-..."));
-  assert.match(fs.readFileSync("src/lib/propostaServico.ts", "utf8"), /export async function previaMot[\s\S]{0,500}modeloDisponivel\("MOT", \{ gestor: ctx\.gestor \}\)/);
+  assert.match(fs.readFileSync("src/lib/propostaServico.ts", "utf8"), /export async function previaMot[\s\S]{0,500}modeloDisponivel\("MOT", ctx\)/);
   assert.ok(nova.includes("bloqueadoPorCalculo") && nova.includes("previaMot.erro !== null"));
   const pagina = fs.readFileSync("src/app/painel/comercial/propostas/nova/page.tsx", "utf8");
-  assert.ok(pagina.includes("gestor={ctx.gestor}"));
+  assert.ok(pagina.includes("gestor={ctx.gestor}") && pagina.includes("if (!ctx.podeEscrever) redirect("));
   assert.match(fs.readFileSync("src/lib/propostas.ts", "utf8"), /export const MODELOS_ATIVOS: ModeloProposta\[\] = \["RS"\];/);
 });
 await caso("fonte (2E): o detalhe do MOT gera o PDF como o R&S (rascunho ou com revisão; link por revisão com ?rev=N) e não tem mais o 'PDF do MOT em breve'; o detalhe do R&S só ganhou o desvio para o MOT", () => {

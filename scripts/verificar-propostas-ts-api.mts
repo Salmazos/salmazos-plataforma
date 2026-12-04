@@ -531,26 +531,25 @@ await caso("snapshot grava QUEM liberou o ganho abaixo do mínimo: o gestor que 
 
 // ── 6) Acesso e unidade ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-await caso("TS segue a trava do MOT (MODELOS_ATIVOS = [RS]): o vendedor é recusado (400 em empresa real, 404 em empresa de teste, 400 na prévia) sem criar nada nem gastar número; o gestor cria em empresa real e de teste", async () => semChave(async () => {
+await caso("TS segue a regra do MOT (MODELOS_ATIVOS = [RS]): o vendedor cria em empresa real e pré-visualiza, mas não usa empresa de teste (404); o gestor cria em empresa real e de teste", async () => semChave(async () => {
   const db = novoDb();
-  const vendedorReal = await criar(db, "u-v", {}, EMP);
-  assert.equal(vendedorReal.status, 400); assert.equal(vendedorReal.body.error, MENSAGEM_MODELO_INDISPONIVEL);
   const vendedorTeste = await criar(db, "u-v", {}, EMP_TESTE);
   assert.equal(vendedorTeste.status, 404, "a empresa de teste nem existe para o vendedor");
   assert.equal(db.tabelas.propostas.length, 0);
   assert.equal(db.rpcChamadas.filter((c: any) => c.rpc.startsWith("criar_proposta")).length, 0);
   assert.equal(unico(db), SEMENTE);
-  // Prévia: o vendedor não usa o TS.
   const p = await previa(db, "u-v", conteudoTs());
-  assert.equal(p.status, 400); assert.equal(p.body.error, MENSAGEM_MODELO_INDISPONIVEL);
-  assert.equal(p.body.data, undefined);
+  assert.equal(p.status, 200, JSON.stringify(p.body));
+  const vendedorReal = await criar(db, "u-v", {}, EMP);
+  assert.equal(vendedorReal.status, 201, JSON.stringify(vendedorReal.body));
+  assert.equal(unico(db), SEMENTE + 1);
   // O gestor: em empresa de teste sem gastar o número real; em empresa real, com o número real.
   assert.equal((await criar(db, "u-g", {}, EMP_TESTE)).status, 201);
-  assert.equal(unico(db), SEMENTE);
+  assert.equal(unico(db), SEMENTE + 1);
   const real = await criar(db, "u-g", {}, EMP);
   assert.equal(real.status, 201, JSON.stringify(real.body));
   assert.equal(real.body.data.teste, false);
-  assert.equal(unico(db), SEMENTE + 1);
+  assert.equal(unico(db), SEMENTE + 2);
   const fonte = fs.readFileSync("src/lib/propostas.ts", "utf8");
   assert.match(fonte, /export const MODELOS_ATIVOS: ModeloProposta\[\] = \["RS"\];/);
 }));

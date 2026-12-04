@@ -579,15 +579,15 @@ async function montarNova(gestor: boolean, empresas: unknown[]) {
 const rotuloDoModelo = (r: TestRenderer.ReactTestRenderer, m: string) => txt(r.root.findAll((n) => n.type === "button" && n.props["data-modelo"] === m)[0]);
 const botaoModelo = (r: TestRenderer.ReactTestRenderer, m: string) => r.root.findAll((n) => n.type === "button" && n.props["data-modelo"] === m)[0];
 const escolherEmpresa = async (r: TestRenderer.ReactTestRenderer, nome: string) => { await clicar(botoes(r).find((b) => txt(b).includes(nome))); };
-await caso("Nova proposta (vendedor): MOT e TS seguem 'Em breve' e desabilitados, mesmo com empresa escolhida; só o R&S está disponível; o formulário é o do R&S", async () => {
+await caso("Nova proposta (vendedor): R&S, MOT e TS 'Disponível' e habilitados; abre no R&S", async () => {
   const { r } = await montarNova(false, [EMPRESA_REAL]);
   await escolherEmpresa(r, "Pastifício Selmi");
   assert.match(rotuloDoModelo(r, "RS"), /Disponível/);
-  for (const m of ["MOT", "TS"]) { assert.match(rotuloDoModelo(r, m), /Em breve/); assert.equal(botaoModelo(r, m).props.disabled, true); }
+  for (const m of ["MOT", "TS"]) { assert.match(rotuloDoModelo(r, m), /Disponível/); assert.equal(botaoModelo(r, m).props.disabled, false); }
   assert.match(textoDe(r), /CNPJ do cliente/);
   assert.equal(r.root.findAllByType(CampoMoeda).length, 0);
 });
-await caso("Nova proposta (gestor): MOT e TS aparecem como 'Disponível' e habilitados em empresa REAL e em empresa de TESTE (o vendedor segue 'Em breve', no caso acima)", async () => {
+await caso("Nova proposta (gestor): MOT e TS aparecem como 'Disponível' e habilitados em empresa REAL e em empresa de TESTE", async () => {
   const { r } = await montarNova(true, [EMPRESA_REAL_GESTOR, EMPRESA_TESTE]);
   for (const empresa of ["Pastifício Selmi", "cliente teste"]) {
     await escolherEmpresa(r, empresa);
@@ -596,13 +596,6 @@ await caso("Nova proposta (gestor): MOT e TS aparecem como 'Disponível' e habil
       assert.match(rotuloDoModelo(r, m), /Disponível/);
     }
     await clicar(botoes(r).find((b) => txt(b).includes("Trocar empresa")));
-  }
-  // quem NÃO é gestor segue bloqueado, com a mesma empresa
-  const semGestao = await montarNova(false, [EMPRESA_REAL]);
-  await escolherEmpresa(semGestao.r, "Pastifício Selmi");
-  for (const m of ["MOT", "TS"]) {
-    assert.equal(botaoModelo(semGestao.r, m).props.disabled, true, `não gestor: ${m}`);
-    assert.match(rotuloDoModelo(semGestao.r, m), /Em breve/);
   }
 });
 await caso("Nova proposta (gestor, empresa de teste): escolher MOT troca para o formulário MOT (sem CNPJ/endereço), cria com POST de modelo MOT em centavos e vai para o detalhe; o botão fica travado sem percentuais; em empresa real o MOT continua e o aviso de teste some", async () => {
@@ -633,13 +626,6 @@ await caso("Nova proposta (gestor, empresa de teste): escolher MOT troca para o 
   await escolherEmpresa(outro.r, "Pastifício Selmi");
   assert.match(textoDe(outro.r), /Funções/);
   assert.doesNotMatch(textoDe(outro.r), /TESTE-MOT|CNPJ do cliente/);
-  // quem NÃO é gestor segue bloqueado, com a mesma empresa
-  const semGestao = await montarNova(false, [EMPRESA_REAL]);
-  await escolherEmpresa(semGestao.r, "Pastifício Selmi");
-  for (const m of ["MOT", "TS"]) {
-    assert.equal(botaoModelo(semGestao.r, m).props.disabled, true, `não gestor: ${m}`);
-    assert.match(rotuloDoModelo(semGestao.r, m), /Em breve/);
-  }
 });
 await caso("Nova proposta MOT sem percentuais vigentes: mostra a mensagem do servidor e o 'Criar rascunho' fica desabilitado (nenhuma proposta é criada)", async () => {
   const { r } = await montarNova(true, [EMPRESA_TESTE]);
@@ -740,13 +726,6 @@ await caso("Nova proposta (gestor): a empresa criada do cliente vem com teste:fa
   assert.equal(botaoModelo(r, "MOT").props.disabled, false);
   await clicar(botaoModelo(r, "MOT"));
   assert.doesNotMatch(textoDe(r), /TESTE-MOT/);
-  // quem NÃO é gestor segue bloqueado, com a mesma empresa
-  const semGestao = await montarNova(false, [EMPRESA_REAL]);
-  await escolherEmpresa(semGestao.r, "Pastifício Selmi");
-  for (const m of ["MOT", "TS"]) {
-    assert.equal(botaoModelo(semGestao.r, m).props.disabled, true, `não gestor: ${m}`);
-    assert.match(rotuloDoModelo(semGestao.r, m), /Em breve/);
-  }
 });
 
 // ═══ Tela "Nova proposta": pré-preenchimento a partir do cadastro (A/C, CNPJ, endereço) ═══════════════════════════════════════════

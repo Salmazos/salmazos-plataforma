@@ -1006,12 +1006,12 @@ await caso("criar: número vem do rpc e segue a regra VE-0053/26 (sigla do vende
   assert.equal(r2.body.data.numero, `VE-0054/${AA}`);
   assert.equal(db.tabelas.proposta_historico.filter((h: any) => h.para === "rascunho").length, 2);
 });
-await caso("criar: MOT e TS → 400 'Modelo ainda não disponível.'; modelo inexistente → 400; contador intacto", async () => {
+await caso("criar: MOT e TS sem o conteúdo da modalidade → 400 (validação); modelo inexistente → 400; contador intacto", async () => {
   const db = novoDb();
   for (const modelo of ["MOT", "TS"]) {
     const r = await criar(db, { modelo });
     assert.equal(r.status, 400);
-    assert.equal(r.body.error, "Modelo ainda não disponível.");
+    assert.notEqual(r.body.error, "Modelo ainda não disponível.", modelo);
   }
   assert.equal((await criar(db, { modelo: "XX" })).status, 400);
   assert.equal(db.rpcChamadas.length, 0);

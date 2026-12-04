@@ -21,7 +21,8 @@ interface ClienteOpc { origem: "cliente"; cliente_id: string; nome: string; cida
 const ehCliente = (x: EmpresaOpc | ClienteOpc): x is ClienteOpc => (x as ClienteOpc).origem === "cliente";
 interface EmpresaOpc { id: string; nome: string; contatos: Contato[]; oportunidade_aberta?: { id: string; vendedor_nome: string | null; etapa: string } | null; teste?: boolean }
 
-// gestor: só ele usa MOT e TS, em empresa real ou de teste. O servidor confere de novo (quem não é diretoria nunca cria MOT nem TS).
+// gestor: campos da diretoria na TS e marcação de empresa de teste. A página só abre para quem escreve em Propostas, então as três modalidades ficam
+// disponíveis; o servidor confere de novo.
 export default function PropostaNovaClient({ meuNome, gestor = false }: { meuNome: string; gestor?: boolean }) {
   const router = useRouter();
   const [modelo, setModelo] = useState<ModeloProposta>("RS");
@@ -74,7 +75,7 @@ export default function PropostaNovaClient({ meuNome, gestor = false }: { meuNom
   }, [busca]);
 
   // A tela nunca prepara um modelo que o servidor recusaria: fora da liberação ela volta sozinha para o R&S.
-  const liberado = (m: ModeloProposta) => MODELOS_ATIVOS.includes(m) || (gestor && (m === "MOT" || m === "TS"));
+  const liberado = (m: ModeloProposta) => MODELOS_ATIVOS.includes(m) || m === "MOT" || m === "TS";
   const modeloAtual: ModeloProposta = liberado(modelo) ? modelo : "RS";
 
   // Preenche SÓ os campos vazios da MESMA empresa com os dados do cadastro (nunca sobrescreve o que o vendedor digitou). Os três formulários recebem o mesmo A/C;

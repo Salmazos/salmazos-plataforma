@@ -3,8 +3,8 @@
 
 export const MODELOS = ["RS", "MOT", "TS"] as const;
 export type ModeloProposta = (typeof MODELOS)[number];
-// Só o R&S tem texto e PDF na Fase 1; MOT e TS já existem no banco (CHECK; a numeração real é UMA sequência por ano para as 3 modalidades, ver
-// supabase/migration_propostas_contador_unico.sql) e aparecem como "Em breve".
+// MODELOS_ATIVOS são os que não dependem de quem pede. MOT e TS ficam fora dela porque a liberação deles passa por modeloDisponivel (direito de escrever).
+// A numeração real é UMA sequência por ano para as 3 modalidades (ver supabase/migration_propostas_contador_unico.sql).
 export const MODELOS_ATIVOS: ModeloProposta[] = ["RS"];
 
 export const ROTULO_MODELO: Record<ModeloProposta, string> = {
@@ -13,8 +13,8 @@ export const ROTULO_MODELO: Record<ModeloProposta, string> = {
   TS: "Terceirização de Serviços",
 };
 
-// Chave SÓ DO HARNESS para exercitar o MOT antes da tela e do PDF (etapas 2D/2E). Em produção o MOT continua desligado (MODELOS_ATIVOS = ["RS"]): a chave
-// só vale fora de produção (NODE_ENV e VERCEL_ENV), então uma variável esquecida no painel da Vercel NUNCA liga o MOT.
+// Chave SÓ DO HARNESS: libera o MOT sem contexto de quem pede, para os testes. Só vale fora de produção (NODE_ENV e VERCEL_ENV), então uma variável
+// esquecida no painel da Vercel não tem efeito nenhum.
 export const CHAVE_HARNESS_MOT = "HARNESS_PROPOSTA_MOT";
 function chaveDoHarnessLigada(chave: string): boolean {
   const env = typeof process !== "undefined" ? process.env : undefined;
@@ -32,12 +32,14 @@ export function chaveHarnessTsLigada(): boolean {
 
 // Quem pode usar cada modalidade (criar, editar, pré-visualizar e marcar como enviada):
 // - R&S (MODELOS_ATIVOS): todos que escrevem em Propostas.
-// - MOT e TS: SÓ o GESTOR (diretoria/superuser), em empresa real ou de teste. Quem não é gestor é recusado mesmo chamando a API direto.
+// - MOT e TS: o mesmo critério (DECISÃO DO NEGÓCIO, Ölver, 04/12/2026): quem tem direito de escrever em Propostas. Antes eram só da diretoria.
+//   Cada um só mexe nas PRÓPRIAS propostas (ehDonoDaProposta). Continuam só da diretoria: percentuais, ganho e preço manual da TS, modelos salvos
+//   (criar/alterar/arquivar) e tudo de empresa/proposta de teste.
 // - Sem o 2º argumento, valem só o R&S e a chave do harness (que nunca liga nada em produção).
 // A modalidade de TESTE é PERMANENTE e independe daqui: quem decide se a proposta é de teste é a empresa (empresas_teste), não esta função. O campo `teste` do
 // contexto não muda a resposta.
 export interface ContextoModelo {
-  gestor?: boolean;
+  podeEscrever?: boolean;
   teste?: boolean;
 }
 export function modeloDisponivel(modelo: string, ctx?: ContextoModelo): modelo is ModeloProposta {
@@ -45,7 +47,7 @@ export function modeloDisponivel(modelo: string, ctx?: ContextoModelo): modelo i
   if (modelo !== "MOT" && modelo !== "TS") return false;
   if (modelo === "MOT" && chaveHarnessMotLigada()) return true;
   if (modelo === "TS" && chaveHarnessTsLigada()) return true;
-  return ctx?.gestor === true;
+  return ctx?.podeEscrever === true;
 }
 
 export const SITUACOES = ["rascunho", "enviada", "em_negociacao", "aceita", "recusada", "vencida", "cancelada"] as const;
