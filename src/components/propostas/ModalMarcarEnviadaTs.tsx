@@ -16,6 +16,8 @@ interface Props {
   planilha: PlanilhaTsTela | null;
   erroCalculo: string | null;
   vendedorTemTelefone: boolean;
+  // Nome do vendedor quando quem envia é a diretoria: o telefone que falta é o dele, não o de quem está na tela.
+  outroVendedor?: string | null;
   temFunil: boolean;
   teste: boolean;
   onClose: () => void;
@@ -23,7 +25,7 @@ interface Props {
 }
 
 // "Marcar como enviada" da Terceirização (como no MOT): NÃO se digita valor. Aqui só entram preços, nunca custo nem ganho.
-export default function ModalMarcarEnviadaTs({ numero, clienteNome, validadeDias, hoje, planilha, erroCalculo, vendedorTemTelefone, temFunil, teste, onClose, onConfirmar }: Props) {
+export default function ModalMarcarEnviadaTs({ numero, clienteNome, validadeDias, hoje, planilha, erroCalculo, vendedorTemTelefone, outroVendedor, temFunil, teste, onClose, onConfirmar }: Props) {
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
   // O ref fecha a janela entre o clique e a nova renderização: dois cliques seguidos enviam uma vez só.
@@ -74,7 +76,8 @@ export default function ModalMarcarEnviadaTs({ numero, clienteNome, validadeDias
       </div>
 
       <Aviso tipo="info">Confira o valor acima e que o PDF enviado foi gerado a partir desta versão.</Aviso>
-      {!vendedorTemTelefone && (
+      {!vendedorTemTelefone && outroVendedor && <Aviso tipo="alerta">O telefone de {outroVendedor} não está no perfil e não aparecerá no PDF.</Aviso>}
+      {!vendedorTemTelefone && !outroVendedor && (
         <Aviso tipo="alerta">Seu telefone não está no perfil e não aparecerá no PDF. <Link href="/painel/meu-perfil" style={{ fontWeight: 700, color: "inherit", textDecoration: "underline" }}>Abrir Meu Perfil</Link></Aviso>
       )}
       <Aviso tipo="info">

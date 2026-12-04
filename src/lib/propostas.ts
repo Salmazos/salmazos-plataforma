@@ -33,7 +33,7 @@ export function chaveHarnessTsLigada(): boolean {
 // Quem pode usar cada modalidade (criar, editar, pré-visualizar e marcar como enviada):
 // - R&S (MODELOS_ATIVOS): todos que escrevem em Propostas.
 // - MOT e TS: o mesmo critério (DECISÃO DO NEGÓCIO, Ölver, 04/12/2026): quem tem direito de escrever em Propostas. Antes eram só da diretoria.
-//   Cada um só mexe nas PRÓPRIAS propostas (ehDonoDaProposta). Continuam só da diretoria: percentuais, ganho e preço manual da TS, modelos salvos
+//   O vendedor só mexe nas PRÓPRIAS; a diretoria age em qualquer uma que enxerga (podeAgirNaProposta). Continuam só da diretoria: percentuais, ganho e preço manual da TS, modelos salvos
 //   (criar/alterar/arquivar) e tudo de empresa/proposta de teste.
 // - Sem o 2º argumento, valem só o R&S e a chave do harness (que nunca liga nada em produção).
 // A modalidade de TESTE é PERMANENTE e independe daqui: quem decide se a proposta é de teste é a empresa (empresas_teste), não esta função. O campo `teste` do

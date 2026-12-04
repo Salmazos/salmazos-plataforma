@@ -19,7 +19,8 @@ export interface ContextoPropostas extends ContextoComercial {
 //  - acessar = analista ativo E (exceção individual, se houver; senão perfil_comercial OU gestor). Mesma conta do
 //    podeAcessarAba, mas lendo a exceção uma vez só para também separar "liberado de propósito" do padrão.
 //    liberado=false bloqueia tudo, inclusive quem tem perfil_comercial e o gestor. Erro ao ler a exceção = acesso negado.
-//  - escrever = acessar E (perfil_comercial OU liberado=true). O gestor só pelo padrão apenas lê.
+//  - escrever = acessar E (perfil_comercial OU liberado=true). O gestor só pelo padrão não cria, mas edita e muda a
+//    situação das propostas que enxerga (podeAgirNaProposta, em propostaServico).
 //  - temFunil = perfil_comercial ATUAL de quem faz a ação.
 export async function resolverContextoPropostas(user: User): Promise<ContextoPropostas | null> {
   const svc = createServiceClient();

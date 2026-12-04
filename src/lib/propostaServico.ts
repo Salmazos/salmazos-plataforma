@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { createServiceClient } from "@/lib/supabase/server";
 import type { propostaCreateSchema, propostaSituacaoSchema, propostaUpdateSchema } from "@/lib/schemas";
-import { hojeSaoPaulo, mensagemOportunidadeAberta, type ContextoComercial } from "@/lib/comercial";
+import { hojeSaoPaulo, mensagemOportunidadeAberta } from "@/lib/comercial";
 import { ROTULO_MOTIVO_PERDA, ehAberta } from "@/lib/comercialRotulos";
 import { MSG_SO_ACOMPANHA_PROPOSTAS, type ContextoPropostas } from "@/lib/propostasAcesso";
 import { atualizarOportunidade, type OportunidadeLinha } from "@/lib/oportunidadeEtapa";
@@ -29,7 +29,7 @@ export type PropostaLinha = Record<string, any>;
 export type Resultado<T> = { ok: true; data: T; aviso?: string } | { ok: false; status: number; error: string };
 const falha = (status: number, error: string): { ok: false; status: number; error: string } => ({ ok: false, status, error });
 
-// Toda escrita roda com o service role (o papel authenticated só lê): o dono é conferido aqui, em código.
+// Toda escrita roda com o service role (o papel authenticated só lê): quem pode agir é conferido aqui, em código.
 export function ehDonoDaProposta(ctx: ContextoPropostas, p: PropostaLinha): boolean {
   return ctx.podeEscrever && p.vendedor_id === ctx.analistaId;
 }
@@ -41,6 +41,47 @@ export function podeVerProposta(ctx: ContextoPropostas, p: PropostaLinha): boole
   if (ehDonoDaProposta(ctx, p)) return true;
   if (!ctx.gestor) return false;
   return ctx.todasUnidades || !ctx.unidadeId || p.unidade_id === ctx.unidadeId;
+}
+
+// DECISÃO DO NEGÓCIO (Ölver, 04/12/2026): a diretoria edita e muda a situação de QUALQUER proposta que enxerga, inclusive a de outro vendedor e mesmo sem
+// ter o direito de criar. "O poder da diretoria é irrevogável": de propósito não existe chave que desligue isso.
+export function podeAgirNaProposta(ctx: ContextoPropostas, p: PropostaLinha): boolean {
+  return ehDonoDaProposta(ctx, p) || (ctx.gestor && podeVerProposta(ctx, p));
+}
+
+export interface ContextoDaAcao {
+  // Quem age (userId, analistaId e gestor continuam os dele), com o direito de escrever nesta proposta e o Funil do DONO dela.
+  ctx: ContextoPropostas;
+  // A diretoria agindo em proposta de outro vendedor: toda ação fica registrada no nome dela.
+  alheia: boolean;
+}
+
+// A proposta continua do vendedor: o que for para o Funil usa p.vendedor_id, e se há Funil quem diz é o perfil comercial DELE, não o de quem age.
+export async function contextoDaAcao(svc: Svc, ctx: ContextoPropostas, p: PropostaLinha): Promise<Resultado<ContextoDaAcao>> {
+  if (!podeAgirNaProposta(ctx, p)) return falha(403, "Acesso restrito.");
+  const agindo = { ...ctx, podeEscrever: true };
+  if (p.vendedor_id === ctx.analistaId) return { ok: true, data: { ctx: agindo, alheia: false } };
+  const { data: dono, error } = await svc.from("analistas_perfil").select("perfil_comercial").eq("id", p.vendedor_id).maybeSingle();
+  if (error || !dono) {
+    if (error) console.error("[propostas] Perfil do vendedor da proposta não lido:", error.message);
+    return falha(500, "Não foi possível ler o perfil do vendedor desta proposta. Nada foi alterado; tente de novo.");
+  }
+  return { ok: true, data: { ctx: { ...agindo, temFunil: dono.perfil_comercial === true }, alheia: true } };
+}
+
+const MARCA_DIRETORIA = "Ação da diretoria em proposta de outro vendedor.";
+const comMarcaDaDiretoria = (alheia: boolean, observacao: string | null) => (alheia ? [observacao, MARCA_DIRETORIA].filter(Boolean).join(" ") : observacao);
+
+// Rastro em audit_logs da diretoria agindo em proposta alheia (o histórico da própria proposta já guarda autor e o que mudou).
+function auditarAcaoDaDiretoria(ctx: ContextoPropostas, p: PropostaLinha, detalhes: Record<string, unknown>) {
+  registrarAuditoria({
+    usuario_id: ctx.userId,
+    acao: "proposta_acao_diretoria",
+    entidade: "propostas",
+    entidade_id: p.id,
+    unidade_id: p.unidade_id,
+    detalhes: { numero: p.numero, quem_agiu_id: ctx.analistaId, vendedor_id: p.vendedor_id, ...detalhes },
+  });
 }
 
 // Empresa marcada como "de teste" (tabela empresas_teste, só a diretoria marca). Erro de leitura = erro: nunca se decide "no escuro", porque
@@ -384,7 +425,10 @@ export async function criarRascunho(svc: Svc, ctx: ContextoPropostas, d: z.infer
 
 // ── Editar ───────────────────────────────────────────────────────────────────
 
-export async function editarProposta(svc: Svc, ctx: ContextoPropostas, p: PropostaLinha, d: z.infer<typeof propostaUpdateSchema>): Promise<Resultado<PropostaLinha>> {
+export async function editarProposta(svc: Svc, quem: ContextoPropostas, p: PropostaLinha, d: z.infer<typeof propostaUpdateSchema>): Promise<Resultado<PropostaLinha>> {
+  const acao = await contextoDaAcao(svc, quem, p);
+  if (!acao.ok) return acao;
+  const { ctx, alheia } = acao.data;
   const modo = modoEdicao(p.situacao as SituacaoProposta);
   if (!modo) return falha(409, `Uma proposta ${ROTULO_SITUACAO[p.situacao as SituacaoProposta].toLowerCase()} não pode mais ser editada.`);
   if (d.updated_at !== p.updated_at) return falha(409, "A proposta foi alterada desde que você a abriu. Recarregue e tente de novo.");
@@ -436,7 +480,14 @@ export async function editarProposta(svc: Svc, ctx: ContextoPropostas, p: Propos
     const { data } = await svc.from("propostas").update(campos).eq("id", p.id).eq("updated_at", p.updated_at).eq("situacao", "rascunho").select().maybeSingle();
     if (!data) return falha(409, "A proposta foi alterada desde que você a abriu. Recarregue e tente de novo.");
     if (avaliacaoTs) auditarAutorizacoesTs(ctx, data, conteudo as ConteudoTs, avaliacaoTs, "editada");
-    return { ok: true, data };
+    // Rascunho editado pelo próprio vendedor não vai para o histórico; pela diretoria, sempre.
+    let aviso: string | undefined;
+    if (alheia) {
+      const gravou = await registrarHistorico(svc, { proposta_id: p.id, de: "rascunho", para: "rascunho", autor_id: ctx.analistaId, observacao: comMarcaDaDiretoria(true, "Rascunho editado.") });
+      if (!gravou) aviso = "A proposta foi salva, mas o histórico não pôde ser gravado.";
+      auditarAcaoDaDiretoria(ctx, p, { acao: "editar_rascunho" });
+    }
+    return { ok: true, data, aviso };
   }
 
   // Proposta já entregue: nova revisão (mesmo número). A revisão anterior continua intacta; a validade recomeça de hoje.
@@ -495,11 +546,12 @@ export async function editarProposta(svc: Svc, ctx: ContextoPropostas, p: Propos
   const observacao = valorMudou && valorAntigo !== null
     ? `Revisão ${novaRevisao} emitida. Valor: ${moeda(valorAntigo)} → ${moeda(valorNovo as number)} (Rev. ${novaRevisao}).`
     : valorMudou ? `Revisão ${novaRevisao} emitida. Valor: ${moeda(valorNovo as number)} (Rev. ${novaRevisao}).` : `Revisão ${novaRevisao} emitida.`;
-  await registrarHistorico(svc, { proposta_id: p.id, de: p.situacao, para: p.situacao, autor_id: ctx.analistaId, observacao });
+  await registrarHistorico(svc, { proposta_id: p.id, de: p.situacao, para: p.situacao, autor_id: ctx.analistaId, observacao: comMarcaDaDiretoria(alheia, observacao) });
+  if (alheia) auditarAcaoDaDiretoria(ctx, p, { acao: "emitir_revisao", revisao: novaRevisao });
   if (avaliacaoTs) auditarAutorizacoesTs(ctx, atualizada, conteudo as ConteudoTs, avaliacaoTs, "revisao");
   // Funil: só proposta MOT real, de quem tem Funil, quando o valor mudou. A revisão já está gravada (imutável): falha aqui vira aviso, nunca erro.
   let aviso: string | undefined;
-  if (valorMudou && ctx.temFunil && p.teste !== true && p.oportunidade_id) aviso = await recalcularValorFunil(svc, ctx, atualizada);
+  if (valorMudou && ctx.temFunil && p.teste !== true && p.oportunidade_id) aviso = await recalcularValorFunil(svc, atualizada);
   return { ok: true, data: atualizada, aviso };
 }
 
@@ -516,19 +568,19 @@ const MSG_FUNIL_NAO_ATUALIZADO = "O valor do Funil não pôde ser atualizado.";
 // Valor da oportunidade depois que o valor de uma proposta MOT enviada mudou numa revisão. Mesma regra de dono do efeitoAcompanhamento; usa a decisão pura
 // (soma das propostas ativas, com a proposta já no valor novo, que precisa estar gravado em propostas) e grava SÓ o valor: a etapa nunca se move.
 // Devolve o aviso a mostrar (ou undefined quando não há nada a dizer). Nunca lança: a edição já foi salva.
-async function recalcularValorFunil(svc: Svc, ctx: ContextoComercial, p: PropostaLinha): Promise<string | undefined> {
+async function recalcularValorFunil(svc: Svc, p: PropostaLinha): Promise<string | undefined> {
   try {
     const { data: opp } = await svc.from("oportunidades").select("*").eq("id", p.oportunidade_id).maybeSingle();
     if (!opp) return undefined;
     const atual: OportunidadeLinha = opp;
-    if (atual.vendedor_id !== ctx.analistaId) return "A oportunidade aberta desta empresa é de outro vendedor e o valor dela não foi alterado no Funil.";
+    if (atual.vendedor_id !== p.vendedor_id) return "A oportunidade aberta desta empresa é de outro vendedor e o valor dela não foi alterado no Funil.";
     if (!ehAberta(atual.etapa)) return undefined;
     const todas = await propostasDaOportunidade(svc, atual.id, { id: p.id, situacao: p.situacao as SituacaoProposta, valor_estimado: p.valor_estimado ?? null });
     const decisao = decidirEfeitoFunil({ evento: { propostaId: p.id, para: p.situacao as SituacaoProposta }, etapaAtual: atual.etapa, propostas: todas });
     if (decisao.valorEstimado === undefined || Number(atual.valor_estimado) === decisao.valorEstimado) return undefined;
     // Oportunidade aberta sem próxima ação (legado) não aceita regravar o valor: não se inventa ação.
     if (!atual.proxima_acao || !atual.proxima_acao_em) return MSG_FUNIL_NAO_ATUALIZADO;
-    const r = await atualizarOportunidade(svc, ctx.analistaId, atual, { valor_estimado: decisao.valorEstimado });
+    const r = await atualizarOportunidade(svc, p.vendedor_id, atual, { valor_estimado: decisao.valorEstimado });
     return r.ok ? undefined : MSG_FUNIL_NAO_ATUALIZADO;
   } catch (err) {
     console.error("[propostas] Valor do Funil não recalculado:", err instanceof Error ? err.message : err);
@@ -550,7 +602,7 @@ const servicoVazio = (o: OportunidadeLinha) => !o.servico_interesse || !String(o
 // fechou, sem reabrir) cai na oportunidade aberta da empresa, como sempre; sem nenhuma, cria uma. Move/atualiza ou cria e agenda o
 // follow-up. O valor da oportunidade passa a ser a soma das propostas ativas dela. Qualquer falha desfaz o que foi feito aqui.
 async function efeitoEnviada(
-  svc: Svc, ctx: ContextoComercial, p: PropostaLinha, valor: number
+  svc: Svc, p: PropostaLinha, valor: number
 ): Promise<{ ok: true; efeito: EfeitoFunil } | { ok: false; status: number; error: string }> {
   if (!p.empresa_visitada_id) return falha(400, "A empresa desta proposta não está mais na Carteira.");
   const hoje = hojeSaoPaulo();
@@ -564,7 +616,7 @@ async function efeitoEnviada(
     if (propria && ehAberta(propria.etapa)) aberta = propria;
   }
   if (!aberta) aberta = await buscarOportunidadeAberta(svc, p.empresa_visitada_id);
-  if (aberta && aberta.vendedor_id !== ctx.analistaId) {
+  if (aberta && aberta.vendedor_id !== p.vendedor_id) {
     return falha(409, (await mensagemOportunidadeAberta(svc, p.empresa_visitada_id)) ?? "Já existe uma oportunidade aberta para esta empresa.");
   }
 
@@ -574,7 +626,7 @@ async function efeitoEnviada(
     const aSerAtualizada: OportunidadeLinha = aberta;
     const todas = await propostasDaOportunidade(svc, aSerAtualizada.id, { id: p.id, situacao: "enviada", valor_estimado: valor });
     const decisao = decidirEfeitoFunil({ evento: { propostaId: p.id, para: "enviada" }, etapaAtual: aSerAtualizada.etapa, propostas: todas });
-    const r = await atualizarOportunidade(svc, ctx.analistaId, aSerAtualizada, {
+    const r = await atualizarOportunidade(svc, p.vendedor_id, aSerAtualizada, {
       ...(decisao.etapa ? { etapa: decisao.etapa } : {}),
       valor_estimado: decisao.valorEstimado ?? valor,
       ...(servicoVazio(aSerAtualizada) ? { servico_interesse: servico } : {}),
@@ -595,7 +647,7 @@ async function efeitoEnviada(
     const { data: empresa } = await svc.from("empresas_visitadas").select("cliente_id").eq("id", p.empresa_visitada_id).maybeSingle();
     const { data, error } = await svc.from("oportunidades").insert({
       unidade_id: p.unidade_id,
-      vendedor_id: ctx.analistaId,
+      vendedor_id: p.vendedor_id,
       empresa: p.cliente_nome,
       empresa_visitada_id: p.empresa_visitada_id,
       cliente_id: empresa?.cliente_id ?? null,
@@ -615,7 +667,7 @@ async function efeitoEnviada(
     // Deixa a origem visível no card do Funil. Só registra: se falhar não desfaz nada.
     const { error: origemErr } = await svc.from("oportunidade_interacoes").insert({
       oportunidade_id: data.id,
-      autor_id: ctx.analistaId,
+      autor_id: p.vendedor_id,
       tipo: "anotacao",
       descricao: `Oportunidade criada ao marcar a proposta ${p.numero} como enviada.`,
     });
@@ -633,7 +685,7 @@ async function efeitoEnviada(
   const { error: lembErr } = pendente
     ? await svc.from("lembretes").update({ data_lembrete: proximaEm, updated_at: agora }).eq("id", pendente.id)
     : await svc.from("lembretes").insert({
-        vendedor_id: ctx.analistaId,
+        vendedor_id: p.vendedor_id,
         unidade_id: p.unidade_id,
         empresa_visitada_id: p.empresa_visitada_id,
         oportunidade_id: oportunidade.id,
@@ -658,10 +710,10 @@ async function efeitoEnviada(
   };
 }
 
-// Negociação, aceita e recusada acompanham a oportunidade DA PRÓPRIA proposta (propostas.oportunidade_id), se for do próprio vendedor.
+// Negociação, aceita e recusada acompanham a oportunidade DA PRÓPRIA proposta (propostas.oportunidade_id), se for do vendedor dono dela.
 // O que fazer com etapa e valor sai de decidirEfeitoFunil (regra de várias propostas na mesma oportunidade); aqui só se aplica.
 async function efeitoAcompanhamento(
-  svc: Svc, ctx: ContextoComercial, p: PropostaLinha, para: SituacaoProposta, d: z.infer<typeof propostaSituacaoSchema>, de?: SituacaoProposta
+  svc: Svc, p: PropostaLinha, para: SituacaoProposta, d: z.infer<typeof propostaSituacaoSchema>, de?: SituacaoProposta
 ): Promise<{ ok: true; efeito: EfeitoFunil } | { ok: false; status: number; error: string }> {
   const nada: EfeitoFunil = { oportunidadeId: null, desfazer: async () => {} };
   if (!p.oportunidade_id) return { ok: true, efeito: nada };
@@ -669,8 +721,8 @@ async function efeitoAcompanhamento(
   if (!opp) return { ok: true, efeito: nada };
   const atual: OportunidadeLinha = opp;
   // Cancelar nunca avisa nem mexe quando a oportunidade é de outro vendedor: o cancelamento sempre foi silencioso com o Funil.
-  if (atual.vendedor_id !== ctx.analistaId && para === "cancelada") return { ok: true, efeito: nada };
-  if (atual.vendedor_id !== ctx.analistaId) {
+  if (atual.vendedor_id !== p.vendedor_id && para === "cancelada") return { ok: true, efeito: nada };
+  if (atual.vendedor_id !== p.vendedor_id) {
     return { ok: true, efeito: { ...nada, aviso: "A oportunidade aberta desta empresa é de outro vendedor e não foi alterada no Funil." } };
   }
 
@@ -681,7 +733,7 @@ async function efeitoAcompanhamento(
   const valorSeguro = valorMudou && (decisao.etapa !== null || !ehAberta(atual.etapa) || (!!atual.proxima_acao && !!atual.proxima_acao_em));
   if (!decisao.etapa && !valorSeguro) return { ok: true, efeito: { ...nada, oportunidadeId: atual.id } };
 
-  const r = await atualizarOportunidade(svc, ctx.analistaId, atual, {
+  const r = await atualizarOportunidade(svc, p.vendedor_id, atual, {
     ...(decisao.etapa ? { etapa: decisao.etapa } : {}),
     ...(valorSeguro ? { valor_estimado: decisao.valorEstimado } : {}),
     ...(decisao.etapa === "ganho" && servicoVazio(atual) ? { servico_interesse: SERVICO_POR_MODELO[p.modelo as ModeloProposta] } : {}),
@@ -708,7 +760,10 @@ async function efeitoAcompanhamento(
   };
 }
 
-export async function mudarSituacao(svc: Svc, ctx: ContextoPropostas, p: PropostaLinha, d: z.infer<typeof propostaSituacaoSchema>): Promise<Resultado<PropostaLinha>> {
+export async function mudarSituacao(svc: Svc, quem: ContextoPropostas, p: PropostaLinha, d: z.infer<typeof propostaSituacaoSchema>): Promise<Resultado<PropostaLinha>> {
+  const acao = await contextoDaAcao(svc, quem, p);
+  if (!acao.ok) return acao;
+  const { ctx, alheia } = acao.data;
   const para = d.para as SituacaoProposta;
   const de = p.situacao as SituacaoProposta;
   if (!SITUACOES_ESCOLHIDAS_PELO_VENDEDOR.includes(para)) {
@@ -770,7 +825,7 @@ export async function mudarSituacao(svc: Svc, ctx: ContextoPropostas, p: Propost
   // Cancelar proposta que estava ATIVA recalcula só o valor da oportunidade (soma das ativas que restaram); cancelar rascunho não mexe no Funil.
   const cancelaAtiva = para === "cancelada" && (de === "enviada" || de === "em_negociacao");
   if (comFunil && (para === "enviada" || para === "em_negociacao" || para === "aceita" || para === "recusada" || cancelaAtiva)) {
-    const r = para === "enviada" ? await efeitoEnviada(svc, ctx, p, valorEnvio as number) : await efeitoAcompanhamento(svc, ctx, p, para, d, de);
+    const r = para === "enviada" ? await efeitoEnviada(svc, p, valorEnvio as number) : await efeitoAcompanhamento(svc, p, para, d, de);
     if (!r.ok) {
       await reverter();
       return falha(r.status, r.error);
@@ -811,7 +866,8 @@ export async function mudarSituacao(svc: Svc, ctx: ContextoPropostas, p: Propost
   const observacao = para === "recusada" && d.motivo_perda_categoria
     ? `Motivo: ${ROTULO_MOTIVO_PERDA[d.motivo_perda_categoria as string] ?? d.motivo_perda_categoria}${d.motivo_perda?.trim() ? ` (${d.motivo_perda.trim()})` : ""}${d.observacao ? ` — ${d.observacao}` : ""}`
     : d.observacao ?? null;
-  const gravou = await registrarHistorico(svc, { proposta_id: p.id, de, para, autor_id: ctx.analistaId, observacao });
+  const gravou = await registrarHistorico(svc, { proposta_id: p.id, de, para, autor_id: ctx.analistaId, observacao: comMarcaDaDiretoria(alheia, observacao) });
+  if (alheia) auditarAcaoDaDiretoria(ctx, p, { acao: "mudar_situacao", de, para });
   const aviso = efeito.aviso ?? (gravou ? undefined : "A situação foi alterada, mas o histórico não pôde ser gravado.");
   return { ok: true, data: atual, aviso };
 }
@@ -819,7 +875,9 @@ export async function mudarSituacao(svc: Svc, ctx: ContextoPropostas, p: Propost
 // ── Prévia do cálculo do MOT (não grava nada) ───────────────────────────────────────────────────────────────────────────────────
 // Só quem pode usar o MOT (direito de escrever em Propostas) vê o cálculo enquanto preenche. Usa os percentuais vigentes HOJE (a mesma leitura da criação/envio) e a mesma
 // montarSnapshotMot; sem percentuais vigentes devolve o mesmo 409 do servidor. Os percentuais não saem: só os valores de cada linha.
-export async function previaMot(svc: Svc, ctx: ContextoPropostas, salarios: (number | null)[]): Promise<Resultado<PreviaMot>> {
+// `salva` = prévia da EDIÇÃO de uma proposta já gravada: vale quem pode agir nela (a diretoria que não cria também edita).
+export async function previaMot(svc: Svc, quem: ContextoPropostas, salarios: (number | null)[], salva?: PropostaLinha): Promise<Resultado<PreviaMot>> {
+  const ctx = salva && podeAgirNaProposta(quem, salva) ? { ...quem, podeEscrever: true } : quem;
   if (!ctx.podeEscrever) return falha(403, MSG_SO_ACOMPANHA_PROPOSTAS);
   // O resultado revela o preço calculado com os percentuais: a mesma trava da criação.
   if (!modeloDisponivel("MOT", ctx)) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
@@ -870,8 +928,9 @@ export interface PreviaTs {
 // `salva` = prévia da EDIÇÃO de uma proposta já gravada (a rota confere o acesso). Como no salvar, o que quem não é gestor não vê (ganho e justificativas) vem do que está
 // gravado, e o preço manual que a diretoria definiu é aceito. Nada disso volta na resposta.
 export async function previaTs(
-  svc: Svc, ctx: ContextoPropostas, conteudoBruto: unknown, salva?: { proposta: PropostaLinha; posicoes?: unknown }
+  svc: Svc, quem: ContextoPropostas, conteudoBruto: unknown, salva?: { proposta: PropostaLinha; posicoes?: unknown }
 ): Promise<Resultado<PreviaTs>> {
+  const ctx = salva && podeAgirNaProposta(quem, salva.proposta) ? { ...quem, podeEscrever: true } : quem;
   if (!ctx.podeEscrever) return falha(403, MSG_SO_ACOMPANHA_PROPOSTAS);
   if (!modeloDisponivel("TS", ctx)) return falha(400, MENSAGEM_MODELO_INDISPONIVEL);
   const v = validarConteudo("TS", conteudoBruto, ctx);

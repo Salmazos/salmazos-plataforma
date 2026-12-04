@@ -1537,7 +1537,7 @@ await caso("vencimento: o detalhe também varre; no último dia de validade aind
   assert.equal((await situacao(db, id, { para: "aceita" })).status, 409);
 });
 
-await caso("acesso: outro vendedor recebe 404 (GET, PATCH, situação, PDF); gestor lê (somenteLeitura) mas escreve → 403", async () => {
+await caso("acesso: outro vendedor recebe 404 (GET, PATCH, situação, PDF); a diretoria vê e pode agir (podeAgirNaProposta)", async () => {
   const db = novoDb();
   const c = await criar(db);
   const id = c.body.data.id;
@@ -1549,10 +1549,11 @@ await caso("acesso: outro vendedor recebe 404 (GET, PATCH, situação, PDF); ges
   assert.equal(proposta(db, id).validade_dias, 15);
   const g = await detalhe(db, id, "u-dir");
   assert.equal(g.status, 200);
-  assert.equal(g.body.somenteLeitura, true);
-  assert.equal(g.body.podeEditar, false);
-  assert.equal((await chamar(db, "u-dir", rotaId.PATCH, { metodo: "PATCH", id, corpo: { updated_at: proposta(db, id).updated_at } })).status, 403);
-  assert.equal((await situacao(db, id, { para: "cancelada" }, "u-dir")).status, 403);
+  assert.equal(g.body.somenteLeitura, false);
+  assert.equal(g.body.podeEditar, true);
+  assert.equal((await chamar(db, "u-dir", rotaId.PATCH, { metodo: "PATCH", id, corpo: { updated_at: proposta(db, id).updated_at, validade_dias: 9 } })).status, 200);
+  assert.equal((await situacao(db, id, { para: "cancelada" }, "u-dir")).status, 200);
+  assert.equal(proposta(db, id).vendedor_id, V);
   assert.equal((await detalhe(db, "inexistente")).status, 404);
 });
 await caso("listagem: vendedor só vê as próprias; gestor vê todas e filtra por situação/vendedor; sem login 401", async () => {
@@ -1799,7 +1800,7 @@ await caso("(e) liberado=false bloqueia até quem tem perfil_comercial e o gesto
   }
 });
 
-await caso("(f) gestor sem liberação lê tudo e escreve 403; gestor com liberado=true cria e edita só as próprias e continua vendo tudo", async () => {
+await caso("(f) gestor sem liberação não cria, mas age nas propostas que vê; gestor com liberado=true cria as próprias, age nas alheias e continua vendo tudo", async () => {
   const db = novoDb();
   const idV = (await criar(db, {})).body.data.id as string;
   const lista = await chamar(db, "u-dir", rotaLista.GET);
@@ -1807,11 +1808,10 @@ await caso("(f) gestor sem liberação lê tudo e escreve 403; gestor com libera
   assert.equal(lista.body.somenteLeitura, true);
   assert.ok(lista.body.data.some((p: any) => p.id === idV));
   const det = await detalhe(db, idV, "u-dir");
-  assert.equal(det.status, 200); assert.equal(det.body.somenteLeitura, true); assert.equal(det.body.podeEditar, false); assert.equal(det.body.temFunil, false);
+  assert.equal(det.status, 200); assert.equal(det.body.somenteLeitura, false); assert.equal(det.body.podeEditar, true); assert.equal(det.body.temFunil, true, "o Funil é o do dono");
   const nova = await criar(db, {}, "u-dir");
   assert.equal(nova.status, 403); assert.equal(nova.body.error, MSG_SO_ACOMPANHA);
-  assert.equal((await patchProposta(db, idV, "u-dir", { validade_dias: 30 })).status, 403);
-  assert.equal((await situacao(db, idV, { para: "cancelada" }, "u-dir")).status, 403);
+  assert.equal((await patchProposta(db, idV, "u-dir", { validade_dias: 30 })).status, 200);
   assert.equal((await chamar(db, "u-dir", rotaEmpresas.GET)).status, 403, "leitor não busca empresas");
   assert.equal((await chamar(db, "u-dir", rotaPainel.GET)).status, 200);
 
@@ -1825,9 +1825,9 @@ await caso("(f) gestor sem liberação lê tudo e escreve 403; gestor com libera
   assert.equal(listaL.body.somenteLeitura, false);
   assert.deepEqual(new Set(listaL.body.data.map((p: any) => p.id)), new Set([idV, idL]), "continua vendo tudo");
   const alheia = await detalhe(db, idV, "u-dirl");
-  assert.equal(alheia.status, 200); assert.equal(alheia.body.somenteLeitura, true);
-  assert.equal((await patchProposta(db, idV, "u-dirl", { validade_dias: 30 })).status, 403, "não edita a de outro");
-  assert.equal((await situacao(db, idV, { para: "cancelada" }, "u-dirl")).status, 403);
+  assert.equal(alheia.status, 200); assert.equal(alheia.body.somenteLeitura, false);
+  assert.equal((await patchProposta(db, idV, "u-dirl", { validade_dias: 30 })).status, 200, "diretoria edita a de outro");
+  assert.equal((await situacao(db, idV, { para: "cancelada" }, "u-dirl")).status, 200);
   db.consultas.length = 0;
   assert.equal((await situacao(db, idL, { para: "enviada", valor_estimado: 900 }, "u-dirl")).status, 200);
   assert.deepEqual(consultasFunil(db), [], "gestor liberado também não tem Funil");
@@ -2102,7 +2102,7 @@ await caso("(p) GET devolve oportunidadeAbertaPropria só com Funil + dono + opo
   db.tabelas.oportunidades[0].etapa = "proposta_enviada";
 
   const gestor = await detalhe(db, id, "u-dir");
-  assert.equal(gestor.body.oportunidadeAbertaPropria, false, "gestor (não é o dono) não recebe");
+  assert.equal(gestor.body.oportunidadeAbertaPropria, true, "diretoria recebe o do Funil do dono: é nele que a ação dela cai");
 
   const rasc = (await criar(db, {})).body.data.id as string;
   assert.equal((await detalhe(db, rasc)).body.oportunidadeAbertaPropria, false, "rascunho: não há o que recusar");

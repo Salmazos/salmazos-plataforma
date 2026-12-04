@@ -10,7 +10,7 @@ import ModalSituacaoProposta, { type AcaoSituacao } from "@/components/propostas
 import PropostaDetalheMot from "@/components/propostas/PropostaDetalheMot";
 import PropostaDetalheTs from "@/components/propostas/PropostaDetalheTs";
 import type { PlanilhaMotDetalhe, PlanilhaTsDetalhe } from "@/lib/propostaServico";
-import { Aviso, btnPerigo, btnPrimario, btnSecundario, cardStyle, fmtData, fmtDataHora, fmtMoeda, lerEApagarAvisoProposta, lerResposta, SeloTeste, SituacaoBadge, ValidadeTexto } from "@/components/propostas/propostasUi";
+import { Aviso, avisoDaDiretoria, btnPerigo, btnPrimario, btnSecundario, cardStyle, fmtData, fmtDataHora, fmtMoeda, lerEApagarAvisoProposta, lerResposta, SeloTeste, SituacaoBadge, ValidadeTexto } from "@/components/propostas/propostasUi";
 
 interface Revisao { id: string; revisao: number; template_versao: number; vendedor_nome: string | null; created_at: string }
 interface Historico { id: string; de: string | null; para: string; autor_nome: string | null; observacao: string | null; created_at: string }
@@ -24,7 +24,7 @@ interface Contato { id: string; nome: string; cargo: string | null }
 
 const ROTULO_HISTORICO = (h: Historico) =>
   h.de === null ? `Criada como ${ROTULO_SITUACAO[h.para as SituacaoProposta] ?? h.para}`
-  : h.de === h.para ? "Revisão emitida"
+  : h.de === h.para ? (h.para === "rascunho" ? "Rascunho editado" : "Revisão emitida")
   : `${ROTULO_SITUACAO[h.de as SituacaoProposta] ?? h.de} → ${ROTULO_SITUACAO[h.para as SituacaoProposta] ?? h.para}`;
 
 // gestor: perfil gestor/diretoria do módulo (vem da página, não da rota); só ele vê margem, decomposição e os campos da diretoria no TS.
@@ -33,6 +33,7 @@ export default function PropostaDetalheClient({ id, gestor = false }: { id: stri
   const [hoje, setHoje] = useState("");
   const [podeEditar, setPodeEditar] = useState(false);
   const [somenteLeitura, setSomenteLeitura] = useState(true);
+  const [agindoComoDiretoria, setAgindoComoDiretoria] = useState(false);
   // Até o servidor responder, nenhum texto promete efeito no Funil.
   const [temFunil, setTemFunil] = useState(false);
   // Recusar mexe numa oportunidade própria do Funil, e o "perdido" do Funil exige motivo.
@@ -56,7 +57,7 @@ export default function PropostaDetalheClient({ id, gestor = false }: { id: stri
 
   const carregar = useCallback(async () => {
     try {
-      const r = await lerResposta<{ data: Detalhe; hoje: string; podeEditar: boolean; somenteLeitura: boolean; temFunil?: boolean; oportunidadeAbertaPropria?: boolean; planilhaMot?: PlanilhaMotDetalhe; planilhaTs?: PlanilhaTsDetalhe }>(await fetch(`/api/comercial/propostas/${id}`));
+      const r = await lerResposta<{ data: Detalhe; hoje: string; podeEditar: boolean; somenteLeitura: boolean; agindoComoDiretoria?: boolean; temFunil?: boolean; oportunidadeAbertaPropria?: boolean; planilhaMot?: PlanilhaMotDetalhe; planilhaTs?: PlanilhaTsDetalhe }>(await fetch(`/api/comercial/propostas/${id}`));
       if (!r.ok) { setErro(r.status === 404 ? "Proposta não encontrada." : r.json.error ?? "Não foi possível carregar a proposta."); return; }
       setD(r.json.data);
       setPlanilhaMot(r.json.planilhaMot ?? null);
@@ -64,6 +65,7 @@ export default function PropostaDetalheClient({ id, gestor = false }: { id: stri
       setHoje(r.json.hoje);
       setPodeEditar(r.json.podeEditar);
       setSomenteLeitura(r.json.somenteLeitura);
+      setAgindoComoDiretoria(r.json.agindoComoDiretoria === true);
       setTemFunil(r.json.temFunil === true);
       setOportunidadeAbertaPropria(r.json.temFunil === true && r.json.oportunidadeAbertaPropria === true);
       setErro("");
@@ -86,7 +88,7 @@ export default function PropostaDetalheClient({ id, gestor = false }: { id: stri
     setEditando(true);
     if (d.empresa_visitada_id) {
       try {
-        const r = await lerResposta<{ data: Contato[] }>(await fetch(`/api/comercial/propostas/empresas/${d.empresa_visitada_id}/contatos`));
+        const r = await lerResposta<{ data: Contato[] }>(await fetch(`/api/comercial/propostas/empresas/${d.empresa_visitada_id}/contatos?proposta_id=${d.id}`));
         if (r.ok) setContatos(r.json.data ?? []);
         else setErroEdicao(r.json.error ?? "Não foi possível carregar os contatos da empresa. O A/C continua digitável.");
       } catch {
@@ -160,7 +162,7 @@ export default function PropostaDetalheClient({ id, gestor = false }: { id: stri
   // MOT: tela própria (funções, planilha, envio sem digitar valor). O caminho do R&S abaixo não muda.
   if (d.modelo === "MOT") {
     return (
-      <PropostaDetalheMot d={{ ...d, conteudo: d.conteudo as never }} hoje={hoje} gestor={gestor} podeEditar={podeEditar} somenteLeitura={somenteLeitura} temFunil={temFunil}
+      <PropostaDetalheMot d={{ ...d, conteudo: d.conteudo as never }} hoje={hoje} gestor={gestor} podeEditar={podeEditar} somenteLeitura={somenteLeitura} agindoComoDiretoria={agindoComoDiretoria} temFunil={temFunil}
         oportunidadeAbertaPropria={oportunidadeAbertaPropria} planilha={planilhaMot} aviso={aviso} onAviso={setAviso} onRecarregar={carregar} />
     );
   }
@@ -168,7 +170,7 @@ export default function PropostaDetalheClient({ id, gestor = false }: { id: stri
   // TS: tela própria (postos, planilha com margem só para o gestor, envio bloqueado até o PDF da 2E).
   if (d.modelo === "TS") {
     return (
-      <PropostaDetalheTs d={{ ...d, conteudo: d.conteudo as never }} hoje={hoje} gestor={gestor} podeEditar={podeEditar} somenteLeitura={somenteLeitura} temFunil={temFunil}
+      <PropostaDetalheTs d={{ ...d, conteudo: d.conteudo as never }} hoje={hoje} gestor={gestor} podeEditar={podeEditar} somenteLeitura={somenteLeitura} agindoComoDiretoria={agindoComoDiretoria} temFunil={temFunil}
         oportunidadeAbertaPropria={oportunidadeAbertaPropria} planilha={planilhaTs} aviso={aviso} onAviso={setAviso} onRecarregar={carregar} />
     );
   }
@@ -206,6 +208,7 @@ export default function PropostaDetalheClient({ id, gestor = false }: { id: stri
       </div>
 
       {somenteLeitura && <Aviso tipo="info">Você está só acompanhando esta proposta (somente leitura).</Aviso>}
+      {agindoComoDiretoria && <Aviso tipo="info">{avisoDaDiretoria(d.vendedor_nome)}</Aviso>}
       {aviso && <Aviso tipo="alerta">{aviso}</Aviso>}
 
       {editando && form ? (
@@ -275,7 +278,7 @@ export default function PropostaDetalheClient({ id, gestor = false }: { id: stri
       {modalEnviada && (
         <ModalMarcarEnviada
           numero={d.numero} clienteNome={d.cliente_nome} condicoes={condicoes} validadeDias={d.validade_dias} hoje={hoje}
-          valorInicial={d.valor_estimado} vendedorTemTelefone={!!d.vendedor_telefone?.trim()} temFunil={temFunil}
+          valorInicial={d.valor_estimado} vendedorTemTelefone={!!d.vendedor_telefone?.trim()} outroVendedor={agindoComoDiretoria ? d.vendedor_nome : null} temFunil={temFunil}
           onClose={() => setModalEnviada(false)} onConfirmar={(valor) => mudarSituacao({ para: "enviada", valor_estimado: valor })}
         />
       )}

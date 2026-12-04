@@ -99,7 +99,7 @@ export interface EstadoPrevia {
 }
 
 // Pede ao servidor o cálculo dos salários digitados (uma chamada por pausa na digitação). O que vale é o resultado do servidor: a tela não calcula nada.
-export function usePreviaMot(salarios: (number | null)[]): EstadoPrevia {
+export function usePreviaMot(salarios: (number | null)[], propostaId?: string): EstadoPrevia {
   const chave = JSON.stringify(salarios);
   const [estado, setEstado] = useState<EstadoPrevia>({ previa: null, erro: null, carregando: false });
   useEffect(() => {
@@ -110,7 +110,7 @@ export function usePreviaMot(salarios: (number | null)[]): EstadoPrevia {
     const t = setTimeout(async () => {
       try {
         const r = await lerResposta<{ data: PreviaMot }>(await fetch("/api/comercial/propostas/mot/previa", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ salarios_centavos: lista }),
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ salarios_centavos: lista, ...(propostaId ? { proposta_id: propostaId } : {}) }),
         }));
         if (cancelado) return;
         if (r.ok) setEstado({ previa: r.json.data, erro: null, carregando: false });
@@ -121,7 +121,7 @@ export function usePreviaMot(salarios: (number | null)[]): EstadoPrevia {
       }
     }, 400);
     return () => { cancelado = true; clearTimeout(t); };
-  }, [chave]);
+  }, [chave, propostaId]);
   return estado;
 }
 
@@ -134,10 +134,11 @@ interface Props {
   desabilitado?: boolean;
   // Avisa quem está em volta do resultado do cálculo (para travar o botão de criar quando não há percentuais vigentes).
   onPrevia?: (e: EstadoPrevia) => void;
+  propostaId?: string; // edição: a prévia segue o acesso da proposta salva
 }
 
-export default function CamposPropostaMot({ valor, onChange, contatos = [], contatoId = "", onContato, desabilitado, onPrevia }: Props) {
-  const estado = usePreviaMot(salariosDaPrevia(valor.funcoes));
+export default function CamposPropostaMot({ valor, onChange, contatos = [], contatoId = "", onContato, desabilitado, onPrevia, propostaId }: Props) {
+  const estado = usePreviaMot(salariosDaPrevia(valor.funcoes), propostaId);
   useEffect(() => { onPrevia?.(estado); }, [estado, onPrevia]);
 
   const set = (k: "aos_cuidados" | "validade_dias" | "vencimentos_dias" | "antecedencia_dias" | "texto_introdutorio" | "cargo_supervisao" | "supervisao_tecnica") => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange({ ...valor, [k]: e.target.value });

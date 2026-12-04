@@ -11,7 +11,7 @@ import { ResumoFuncoesMot } from "@/components/propostas/PlanilhaMotView";
 import ModalSalvarModelo from "@/components/propostas/ModalSalvarModelo";
 import ModalMarcarEnviadaMot from "@/components/propostas/ModalMarcarEnviadaMot";
 import ModalSituacaoProposta, { type AcaoSituacao } from "@/components/propostas/ModalSituacaoProposta";
-import { Aviso, btnPerigo, btnPrimario, btnSecundario, cardStyle, fmtDataHora, fmtMoeda, lerResposta, SeloTeste, SituacaoBadge, ValidadeTexto } from "@/components/propostas/propostasUi";
+import { Aviso, avisoDaDiretoria, btnPerigo, btnPrimario, btnSecundario, cardStyle, fmtDataHora, fmtMoeda, lerResposta, SeloTeste, SituacaoBadge, ValidadeTexto } from "@/components/propostas/propostasUi";
 
 // Detalhe da proposta de Mão de Obra Temporária (variante do detalhe do R&S: o R&S continua no PropostaDetalheClient, sem nenhuma mudança de caminho).
 
@@ -27,7 +27,7 @@ interface Contato { id: string; nome: string; cargo: string | null }
 
 const ROTULO_HISTORICO = (h: Historico) =>
   h.de === null ? `Criada como ${ROTULO_SITUACAO[h.para as SituacaoProposta] ?? h.para}`
-  : h.de === h.para ? "Revisão emitida"
+  : h.de === h.para ? (h.para === "rascunho" ? "Rascunho editado" : "Revisão emitida")
   : `${ROTULO_SITUACAO[h.de as SituacaoProposta] ?? h.de} → ${ROTULO_SITUACAO[h.para as SituacaoProposta] ?? h.para}`;
 
 interface Props {
@@ -36,6 +36,7 @@ interface Props {
   gestor?: boolean; // só a diretoria salva como modelo
   podeEditar: boolean;
   somenteLeitura: boolean;
+  agindoComoDiretoria?: boolean;
   temFunil: boolean;
   oportunidadeAbertaPropria: boolean;
   planilha: PlanilhaMotDetalhe | null;
@@ -44,7 +45,7 @@ interface Props {
   onRecarregar: () => Promise<void>;
 }
 
-export default function PropostaDetalheMot({ d, hoje, gestor = false, podeEditar, somenteLeitura, temFunil, oportunidadeAbertaPropria, planilha, aviso, onAviso, onRecarregar }: Props) {
+export default function PropostaDetalheMot({ d, hoje, gestor = false, podeEditar, somenteLeitura, agindoComoDiretoria = false, temFunil, oportunidadeAbertaPropria, planilha, aviso, onAviso, onRecarregar }: Props) {
   const [editando, setEditando] = useState(false);
   const [form, setForm] = useState<CamposMotForm | null>(null);
   const [contatos, setContatos] = useState<Contato[]>([]);
@@ -70,7 +71,7 @@ export default function PropostaDetalheMot({ d, hoje, gestor = false, podeEditar
     setEditando(true);
     if (d.empresa_visitada_id) {
       try {
-        const r = await lerResposta<{ data: Contato[] }>(await fetch(`/api/comercial/propostas/empresas/${d.empresa_visitada_id}/contatos`));
+        const r = await lerResposta<{ data: Contato[] }>(await fetch(`/api/comercial/propostas/empresas/${d.empresa_visitada_id}/contatos?proposta_id=${d.id}`));
         if (r.ok) setContatos(r.json.data ?? []);
         else setErroEdicao(r.json.error ?? "Não foi possível carregar os contatos da empresa. O A/C continua digitável.");
       } catch {
@@ -162,13 +163,14 @@ export default function PropostaDetalheMot({ d, hoje, gestor = false, podeEditar
       </div>
 
       {somenteLeitura && <Aviso tipo="info">Você está só acompanhando esta proposta (somente leitura).</Aviso>}
+      {agindoComoDiretoria && <Aviso tipo="info">{avisoDaDiretoria(d.vendedor_nome)}</Aviso>}
       {teste && <Aviso tipo="alerta">Proposta de TESTE: fora das listas dos vendedores e sem efeito no Funil.</Aviso>}
       {aviso && <Aviso tipo="alerta">{aviso}</Aviso>}
 
       {editando && form ? (
         <div style={{ ...cardStyle, marginBottom: 16 }}>
           {d.situacao !== "rascunho" && <Aviso tipo="alerta">Isto vai gerar a Rev. {d.revisao_atual + 1}. A revisão anterior continua guardada, a validade recomeça a contar de hoje e o cálculo usa os percentuais em vigor hoje. O valor estimado passa a ser o da nova revisão.</Aviso>}
-          <CamposPropostaMot valor={form} onChange={setForm} contatos={contatos} contatoId={contatoId} onContato={setContatoId} />
+          <CamposPropostaMot valor={form} onChange={setForm} contatos={contatos} contatoId={contatoId} onContato={setContatoId} propostaId={d.id} />
           {erroEdicao && <div style={{ marginTop: 12 }}><Aviso tipo="erro">{erroEdicao}</Aviso></div>}
           <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
             <button style={{ ...btnPrimario, opacity: salvando ? 0.6 : 1 }} disabled={salvando} onClick={salvar}>{salvando ? "Salvando…" : d.situacao === "rascunho" ? "Salvar" : `Salvar e gerar Rev. ${d.revisao_atual + 1}`}</button>
@@ -256,7 +258,7 @@ export default function PropostaDetalheMot({ d, hoje, gestor = false, podeEditar
           previa={planilha?.origem === "hoje" ? planilha.previa : null}
           erroCalculo={planilha?.origem === "hoje" ? planilha.erro : "Não foi possível calcular o valor desta proposta. Recarregue a página."}
           funcoes={funcoes.map((f) => ({ area: f.area, descricao: f.descricao ?? null }))}
-          vendedorTemTelefone={!!d.vendedor_telefone?.trim()} temFunil={temFunil && !teste} teste={teste}
+          vendedorTemTelefone={!!d.vendedor_telefone?.trim()} outroVendedor={agindoComoDiretoria ? d.vendedor_nome : null} temFunil={temFunil && !teste} teste={teste}
           onClose={() => setModalEnviada(false)} onConfirmar={() => mudarSituacao({ para: "enviada" })}
         />
       )}

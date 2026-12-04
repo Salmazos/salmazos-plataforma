@@ -3,7 +3,7 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { parseBody, propostaSituacaoSchema } from "@/lib/schemas";
 import { hojeSaoPaulo } from "@/lib/comercial";
 import { exigirContextoPropostas } from "@/lib/propostasAcesso";
-import { carregarProposta, ehDonoDaProposta, mudarSituacao, podeVerProposta, varrerVencidas } from "@/lib/propostaServico";
+import { carregarProposta, mudarSituacao, podeAgirNaProposta, podeVerProposta, varrerVencidas } from "@/lib/propostaServico";
 import { propostaTsParaPerfil } from "@/lib/propostaTs";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -18,7 +18,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   await varrerVencidas(svc, hojeSaoPaulo(), id);
   const proposta = await carregarProposta(svc, id);
   if (!proposta || !podeVerProposta(ctx, proposta)) return NextResponse.json({ error: "Proposta não encontrada." }, { status: 404 });
-  if (!ehDonoDaProposta(ctx, proposta)) return NextResponse.json({ error: "Acesso restrito." }, { status: 403 });
+  if (!podeAgirNaProposta(ctx, proposta)) return NextResponse.json({ error: "Acesso restrito." }, { status: 403 });
 
   const parsed = parseBody(propostaSituacaoSchema, await request.json());
   if (!parsed.success) return NextResponse.json({ error: parsed.error }, { status: 400 });

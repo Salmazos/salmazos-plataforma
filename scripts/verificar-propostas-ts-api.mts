@@ -992,10 +992,10 @@ await caso("PRÉVIA DA EDIÇÃO (vendedor): usa o ganho JÁ SALVO (prévia == to
   const outroManual = await previa(db, "u-v", { servicos: [{ ...visto.servicos[0], preco_manual_centavos: 100 }] }, { proposta_id: idM, posicoes: [0] });
   assert.equal(outroManual.status, 403); assert.equal(outroManual.body.error, MSG_SO_DIRETORIA_PRECO_MANUAL);
 
-  // Acesso: inexistente, de outro modelo ou invisível = 404; o gestor que só acompanha = 403. Nada é escrito em nenhuma prévia.
+  // Acesso: inexistente, de outro modelo ou invisível = 404; o gestor que só acompanha também age (200). Nada é escrito em nenhuma prévia.
   assert.equal((await previa(db, "u-v", conteudoTs(), { proposta_id: crypto.randomUUID() })).status, 404);
   assert.equal((await previa(db, "u-v", conteudoTs(), { proposta_id: 7 })).status, 404);
-  assert.equal((await previa(db, "u-g", conteudoTs(), { proposta_id: id })).status, 403);
+  assert.equal((await previa(db, "u-g", conteudoTs(), { proposta_id: id })).status, 200);
   proposta(db, id).vendedor_id = VSBC; proposta(db, id).unidade_id = U2;
   assert.equal((await previa(db, "u-v", conteudoTs(), { proposta_id: id })).status, 404);
   db.consultas.length = 0;

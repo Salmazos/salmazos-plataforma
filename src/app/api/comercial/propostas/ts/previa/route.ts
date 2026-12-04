@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { exigirContextoPropostas } from "@/lib/propostasAcesso";
-import { carregarProposta, ehDonoDaProposta, podeVerProposta, previaTs } from "@/lib/propostaServico";
+import { carregarProposta, podeAgirNaProposta, podeVerProposta, previaTs } from "@/lib/propostaServico";
 
 // Prévia do cálculo da proposta de Terceirização para a tela: recebe o CONTEÚDO (serviços, postos, adicionais, benefícios...) e devolve a planilha calculada pelo
 // SERVIDOR, com os percentuais vigentes. NÃO grava nada. O vendedor recebe SÓ o preço mensal de cada serviço e o total; custo e ganho vão apenas para gestor/diretoria. Mesmas regras da
@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
   if (proposta_id !== undefined) {
     const proposta = typeof proposta_id === "string" ? await carregarProposta(svc, proposta_id) : null;
     if (!proposta || proposta.modelo !== "TS" || !podeVerProposta(r.ctx, proposta)) return NextResponse.json({ error: "Proposta não encontrada." }, { status: 404 });
-    if (!ehDonoDaProposta(r.ctx, proposta)) return NextResponse.json({ error: "Acesso restrito." }, { status: 403 });
+    if (!podeAgirNaProposta(r.ctx, proposta)) return NextResponse.json({ error: "Acesso restrito." }, { status: 403 });
     salva = { proposta, posicoes };
   }
 

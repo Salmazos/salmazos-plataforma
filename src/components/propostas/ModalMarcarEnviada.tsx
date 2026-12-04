@@ -15,13 +15,15 @@ interface Props {
   hoje: string;
   valorInicial: number | null;
   vendedorTemTelefone: boolean;
+  // Nome do vendedor quando quem envia é a diretoria: o telefone que falta é o dele, não o de quem está na tela.
+  outroVendedor?: string | null;
   // Só quem tem Funil vê promessa de oportunidade/follow-up; sem ele a proposta apenas se registra.
   temFunil: boolean;
   onClose: () => void;
   onConfirmar: (valor: number) => Promise<string | null>;
 }
 
-export default function ModalMarcarEnviada({ numero, clienteNome, condicoes, validadeDias, hoje, valorInicial, vendedorTemTelefone, temFunil, onClose, onConfirmar }: Props) {
+export default function ModalMarcarEnviada({ numero, clienteNome, condicoes, validadeDias, hoje, valorInicial, vendedorTemTelefone, outroVendedor, temFunil, onClose, onConfirmar }: Props) {
   const [valor, setValor] = useState<number>(valorInicial ?? 0);
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
@@ -63,7 +65,8 @@ export default function ModalMarcarEnviada({ numero, clienteNome, condicoes, val
       </div>
 
       <Aviso tipo="info">Confira que o PDF enviado foi gerado a partir desta versão.</Aviso>
-      {!vendedorTemTelefone && (
+      {!vendedorTemTelefone && outroVendedor && <Aviso tipo="alerta">O telefone de {outroVendedor} não está no perfil e não aparecerá no PDF.</Aviso>}
+      {!vendedorTemTelefone && !outroVendedor && (
         <Aviso tipo="alerta">Seu telefone não está no perfil e não aparecerá no PDF. <Link href="/painel/meu-perfil" style={{ fontWeight: 700, color: "inherit", textDecoration: "underline" }}>Abrir Meu Perfil</Link></Aviso>
       )}
       <Aviso tipo="info">

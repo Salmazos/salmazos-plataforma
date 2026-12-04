@@ -3,7 +3,7 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { parseBody, propostaUpdateSchema } from "@/lib/schemas";
 import { hojeSaoPaulo } from "@/lib/comercial";
 import { exigirContextoPropostas } from "@/lib/propostasAcesso";
-import { buscarOportunidadeAberta, carregarProposta, editarProposta, ehDonoDaProposta, planilhaMotDaProposta, planilhaTsDaProposta, podeVerProposta, varrerVencidas } from "@/lib/propostaServico";
+import { buscarOportunidadeAberta, carregarProposta, contextoDaAcao, editarProposta, planilhaMotDaProposta, planilhaTsDaProposta, podeAgirNaProposta, podeVerProposta, varrerVencidas } from "@/lib/propostaServico";
 import { modoEdicao, type SituacaoProposta } from "@/lib/propostas";
 import { propostaTsParaPerfil } from "@/lib/propostaTs";
 
@@ -31,13 +31,19 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   const { data: nomes } = autores.length ? await svc.from("analistas_perfil").select("id, nome_completo").in("id", autores) : { data: [] as { id: string; nome_completo: string }[] };
   const nomePorId = new Map((nomes ?? []).map((n) => [n.id, n.nome_completo]));
 
-  // Só um booleano, só para quem tem Funil e é o dono: diz se recusar/aceitar mexe numa oportunidade DELE (a mesma regra do
-  // efeitoAcompanhamento: aberta da empresa e do próprio vendedor), para a tela exigir o motivo que o "perdido" do Funil pede.
+  // temFunil e oportunidadeAbertaPropria são os do DONO da proposta, também quando quem olha é a diretoria: é no Funil dele que a ação cai.
+  const podeAgir = podeAgirNaProposta(ctx, proposta);
+  const acao = podeAgir ? await contextoDaAcao(svc, ctx, proposta) : null;
+  if (acao && !acao.ok) return NextResponse.json({ error: acao.error }, { status: acao.status });
+  const temFunil = acao ? acao.data.ctx.temFunil : ctx.temFunil;
+
+  // Só um booleano, só para quem pode agir: diz se recusar/aceitar mexe numa oportunidade do dono (a mesma regra do
+  // efeitoAcompanhamento: aberta da empresa e do vendedor da proposta), para a tela exigir o motivo que o "perdido" do Funil pede.
   // Nada da oportunidade (nem de outra pessoa) é devolvido.
   let oportunidadeAbertaPropria = false;
-  if (ctx.temFunil && ehDonoDaProposta(ctx, proposta) && proposta.empresa_visitada_id && (proposta.situacao === "enviada" || proposta.situacao === "em_negociacao")) {
+  if (temFunil && podeAgir && proposta.empresa_visitada_id && (proposta.situacao === "enviada" || proposta.situacao === "em_negociacao")) {
     const aberta = await buscarOportunidadeAberta(svc, proposta.empresa_visitada_id);
-    oportunidadeAbertaPropria = !!aberta && aberta.vendedor_id === ctx.analistaId;
+    oportunidadeAbertaPropria = !!aberta && aberta.vendedor_id === proposta.vendedor_id;
   }
 
   return NextResponse.json({
@@ -54,9 +60,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     ...(proposta.modelo === "MOT" ? { planilhaMot: await planilhaMotDaProposta(svc, proposta) } : {}),
     // Só no TS: a planilha calculada pelo servidor (vendedor: só preços; gestor/diretoria: custo e ganho). No R&S e no MOT a resposta é a de sempre.
     ...(proposta.modelo === "TS" ? { planilhaTs: await planilhaTsDaProposta(svc, ctx, proposta) } : {}),
-    podeEditar: ehDonoDaProposta(ctx, proposta) && modoEdicao(proposta.situacao as SituacaoProposta) !== null,
-    somenteLeitura: !ehDonoDaProposta(ctx, proposta),
-    temFunil: ctx.temFunil,
+    podeEditar: podeAgir && modoEdicao(proposta.situacao as SituacaoProposta) !== null,
+    somenteLeitura: !podeAgir,
+    agindoComoDiretoria: acao?.data.alheia === true,
+    temFunil,
     oportunidadeAbertaPropria,
   });
 }
@@ -71,8 +78,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   const svc = createServiceClient();
   const proposta = await carregarProposta(svc, id);
   if (!proposta || !podeVerProposta(ctx, proposta)) return NextResponse.json({ error: "Proposta não encontrada." }, { status: 404 });
-  // Gestor só lê; quem vê mas não é o dono (gestor) não escreve.
-  if (!ehDonoDaProposta(ctx, proposta)) return NextResponse.json({ error: "Acesso restrito." }, { status: 403 });
+  if (!podeAgirNaProposta(ctx, proposta)) return NextResponse.json({ error: "Acesso restrito." }, { status: 403 });
 
   const parsed = parseBody(propostaUpdateSchema, await request.json());
   if (!parsed.success) return NextResponse.json({ error: parsed.error }, { status: 400 });

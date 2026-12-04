@@ -95,6 +95,9 @@ export function Modal({ titulo, onClose, children, largo, bloqueado }: { titulo:
   );
 }
 
+export const avisoDaDiretoria = (vendedor: string | null) =>
+  `Você é da diretoria: as alterações ficam registradas no seu nome e a proposta continua sendo de ${vendedor ?? "outro vendedor"}.`;
+
 export function Aviso({ tipo, children }: { tipo: "erro" | "alerta" | "info"; children: React.ReactNode }) {
   const cores = { erro: ["#FEF2F2", "#FCA5A5", "#991B1B"], alerta: ["#FFFBEB", "#FCD34D", "#92400E"], info: ["#EFF6FF", "#BFDBFE", "#1E40AF"] }[tipo];
   return <div role={tipo === "erro" ? "alert" : "status"} style={{ background: cores[0], border: `1px solid ${cores[1]}`, color: cores[2], borderRadius: 8, padding: "10px 12px", fontSize: 13, marginBottom: 12 }}>{children}</div>;

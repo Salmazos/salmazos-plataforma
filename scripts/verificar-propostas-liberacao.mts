@@ -16,6 +16,7 @@ import * as rotaParMot from "@/app/api/comercial/propostas/mot/parametros/route"
 import * as rotaParTs from "@/app/api/comercial/propostas/ts/parametros/route";
 import * as rotaModelos from "@/app/api/comercial/propostas/modelos/route";
 import * as rotaModeloId from "@/app/api/comercial/propostas/modelos/[id]/route";
+import * as rotaContatos from "@/app/api/comercial/propostas/empresas/[id]/contatos/route";
 import { hojeSaoPaulo } from "@/lib/comercial";
 import { MODELOS_ATIVOS } from "@/lib/propostas";
 import { MENSAGEM_MODELO_INDISPONIVEL } from "@/lib/propostaModelos";
@@ -359,6 +360,158 @@ await caso("TESTE fica escondido: vendedor não vê na lista (nem com ?teste=1),
   assert.deepEqual((await listar(db, "u-dc", "?teste=1")).body.data.map((x: any) => x.id).sort(), [...ids].sort());
   assert.equal((await chamar(db, "u-dc", rotaPainel.GET)).body.total, 0);
   assert.equal((await chamar(db, "u-dc", rotaPainel.GET, { url: "http://x/api?teste=1" })).body.total, 3);
+});
+
+// ═══ A DIRETORIA age em proposta de OUTRO vendedor (decisão do Ölver: o poder da diretoria é irrevogável) ═══
+const OUTRA_U = "22222222-2222-4222-8222-222222222222";
+const FORA = "88888888-8888-4888-8888-000000000005";
+const contatos = (db: any, u: string, propostaId: string) => chamar(db, u, rotaContatos.GET, { id: EMP, url: `http://x/api?proposta_id=${propostaId}` });
+const situacao = (db: any, u: string, id: string, corpo: Record<string, unknown>) => chamar(db, u, rotaSit.POST, { metodo: "POST", id, corpo });
+const previaSalva = (db: any, u: string, m: M, id: string) =>
+  m === "MOT" ? chamar(db, u, rotaPreviaMot.POST, { metodo: "POST", corpo: { salarios_centavos: [200000], proposta_id: id } }) : previaTs(db, u, { proposta_id: id });
+const historico = (db: any, id: string) => db.tabelas.proposta_historico.filter((h: any) => h.proposta_id === id);
+const auditadas = (db: any) => db.tabelas.audit_logs.filter((a: any) => a.acao === "proposta_acao_diretoria");
+const nada = (r: { status: number; body: any }, rotulo: string) => assert.equal(r.status, 200, `${rotulo}: ${JSON.stringify(r.body)}`);
+
+for (const m of ["RS", "MOT", "TS"] as const) {
+  for (const [usuario, dirId, quem] of [["u-g", G, "superuser sem Funil"], ["u-dc", DC, "diretoria com Funil"], ["u-acomp", ACOMP, "diretoria que só acompanhava"]] as const) {
+    await caso(`DIRETORIA ${m}, ${quem}: edita rascunho, envia, revisa, negocia e aceita proposta de vendedor; Funil e número continuam do vendedor; histórico e auditoria registram quem agiu`, async () => {
+      const db = novoDb();
+      const criada = await criar(db, "u-sup", m, EMP);
+      const id = criada.body.data.id, numero = criada.body.data.numero;
+
+      const det = await detalhe(db, usuario, id);
+      nada(det, "detalhe");
+      assert.deepEqual([det.body.podeEditar, det.body.somenteLeitura, det.body.agindoComoDiretoria, det.body.temFunil], [true, false, true, true]);
+      nada(await contatos(db, usuario, id), "contatos");
+      if (m !== "RS") nada(await previaSalva(db, usuario, m, id), "prévia da edição");
+
+      nada(await editar(db, usuario, id, m === "RS" ? { aos_cuidados: "Ana" } : { conteudo: conteudo(m, 250000), aos_cuidados: "Ana" }), "editar rascunho");
+      const h1 = historico(db, id).at(-1);
+      assert.deepEqual([h1.de, h1.para, h1.autor_id], ["rascunho", "rascunho", dirId]);
+      assert.match(h1.observacao, /Rascunho editado\. Ação da diretoria/);
+
+      nada(await enviar(db, usuario, id, m === "RS" ? { valor_estimado: 3000 } : {}), "enviar");
+      assert.equal(db.tabelas.oportunidades.length, 1, "uma oportunidade só");
+      const opp = () => db.tabelas.oportunidades[0];
+      assert.equal(opp().vendedor_id, SUP, "a oportunidade é do vendedor");
+      assert.equal(opp().etapa, "proposta_enviada");
+      assert.deepEqual(db.tabelas.lembretes.map((l: any) => l.vendedor_id), [SUP]);
+      assert.ok(db.tabelas.oportunidade_interacoes.every((i: any) => i.autor_id === SUP));
+      assert.equal(proposta(db, id).oportunidade_id, opp().id);
+      const rev0 = db.tabelas.proposta_revisoes.find((r: any) => r.proposta_id === id && r.revisao === 0);
+      assert.deepEqual([rev0.criado_por, rev0.vendedor_nome], [dirId, "Sergio Prado"]);
+      assert.match(JSON.stringify(rev0.conteudo), /Sergio Prado/, "assinatura do vendedor");
+
+      nada(await editar(db, usuario, id, m === "RS" ? { aos_cuidados: "Bia" } : { conteudo: conteudo(m, 400000) }), "revisar");
+      const rev1 = db.tabelas.proposta_revisoes.find((r: any) => r.proposta_id === id && r.revisao === 1);
+      assert.deepEqual([rev1.criado_por, rev1.vendedor_nome], [dirId, "Sergio Prado"]);
+      if (m !== "RS") assert.equal(opp().valor_estimado, proposta(db, id).valor_estimado, "o valor do Funil acompanha a revisão");
+      assert.equal((await pdf(db, usuario, id, 1)).status, 200);
+
+      nada(await situacao(db, usuario, id, { para: "em_negociacao" }), "negociar");
+      assert.equal(opp().etapa, "negociacao");
+      nada(await situacao(db, usuario, id, { para: "aceita", observacao: "ZZTEST fechado" }), "aceitar");
+      assert.deepEqual([opp().etapa, opp().vendedor_id], ["ganho", SUP]);
+      assert.equal(db.tabelas.oportunidades.length, 1);
+
+      const hist = historico(db, id);
+      assert.equal(hist[0].autor_id, SUP, "a criação continua do vendedor");
+      assert.ok(hist.slice(1).every((h: any) => h.autor_id === dirId && /Ação da diretoria/.test(h.observacao)), JSON.stringify(hist));
+      assert.match(hist.at(-1).observacao, /ZZTEST fechado/);
+      const trilha = auditadas(db);
+      assert.deepEqual(trilha.map((a: any) => a.detalhes.acao), ["editar_rascunho", "mudar_situacao", "emitir_revisao", "mudar_situacao", "mudar_situacao"]);
+      assert.ok(trilha.every((a: any) => a.entidade_id === id && a.detalhes.quem_agiu_id === dirId && a.detalhes.vendedor_id === SUP));
+      assert.deepEqual([proposta(db, id).vendedor_id, proposta(db, id).numero], [SUP, numero]);
+      assert.equal((await editar(db, usuario, id, { aos_cuidados: "x" })).status, 409, "aceita continua congelada também para a diretoria");
+      nada(await detalhe(db, "u-sup", id), "o vendedor continua vendo");
+    });
+  }
+
+  await caso(`DIRETORIA ${m}: recusada fecha a oportunidade do vendedor (reconectar em nome dele) e cancelada vale em rascunho`, async () => {
+    const db = novoDb();
+    const id = (await criar(db, "u-sup", m, EMP)).body.data.id;
+    nada(await enviar(db, "u-dc", id, m === "RS" ? { valor_estimado: 3000 } : {}), "enviar");
+    const det = await detalhe(db, "u-g", id);
+    assert.equal(det.body.oportunidadeAbertaPropria, true, "a tela exige o motivo por causa do Funil do vendedor");
+    nada(await situacao(db, "u-g", id, { para: "recusada", motivo_perda_categoria: "outro", motivo_perda: "ZZTEST" }), "recusar");
+    assert.deepEqual([db.tabelas.oportunidades[0].etapa, db.tabelas.oportunidades[0].vendedor_id], ["perdido", SUP]);
+    assert.deepEqual(db.tabelas.lembretes.filter((l: any) => l.tipo === "reconectar").map((l: any) => l.vendedor_id), [SUP]);
+    const outra = (await criar(db, "u-sup", m, EMP)).body.data.id;
+    nada(await situacao(db, "u-g", outra, { para: "cancelada" }), "cancelar");
+    assert.deepEqual([proposta(db, outra).situacao, proposta(db, outra).vendedor_id], ["cancelada", SUP]);
+  });
+
+  await caso(`OUTRO VENDEDOR não mexe na ${m} alheia: detalhe, edição, situação e prévia 404; nada muda`, async () => {
+    const db = novoDb();
+    const id = (await criar(db, "u-sup", m, EMP)).body.data.id;
+    const antes = structuredClone(db.tabelas);
+    for (const r of [await detalhe(db, "u-sup2", id), await editar(db, "u-sup2", id, { aos_cuidados: "x" }), await situacao(db, "u-sup2", id, { para: "cancelada" })]) assert.equal(r.status, 404, JSON.stringify(r.body));
+    if (m !== "RS") assert.equal((await previaSalva(db, "u-sup2", m, id)).status, 404);
+    assert.deepEqual(db.tabelas, antes);
+  });
+
+  await caso(`DIRETORIA de OUTRA unidade sem acesso a todas: não vê nem edita a ${m} (404), nem lê os contatos; com acesso a todas, age`, async () => {
+    const db = novoDb();
+    db.tabelas.analistas_perfil.push({ id: FORA, user_id: "u-fora", nome_completo: "Diretora de Fora", email: "f@salmazos.com.br", telefone: null, cargo: null, nivel_acesso: "diretoria", unidade_id: OUTRA_U, acesso_todas_unidades: false, perfil_comercial: true, ativo: true });
+    const id = (await criar(db, "u-sup", m, EMP)).body.data.id;
+    const antes = structuredClone(db.tabelas);
+    for (const r of [await detalhe(db, "u-fora", id), await editar(db, "u-fora", id, { aos_cuidados: "x" }), await enviar(db, "u-fora", id, { valor_estimado: 1 }), await contatos(db, "u-fora", id)]) assert.equal(r.status, 404, JSON.stringify(r.body));
+    if (m !== "RS") assert.equal((await previaSalva(db, "u-fora", m, id)).status, 404);
+    assert.deepEqual(db.tabelas, antes);
+    db.tabelas.analistas_perfil.at(-1).acesso_todas_unidades = true;
+    nada(await contatos(db, "u-fora", id), "contatos");
+    nada(await editar(db, "u-fora", id, { aos_cuidados: "Ana" }), "editar");
+    assert.equal(proposta(db, id).vendedor_id, SUP);
+  });
+}
+
+await caso("FUNIL: dono SEM Funil continua sem Funil quando a diretoria (que tem Funil) envia e aceita a proposta dele", async () => {
+  const db = novoDb();
+  const id = (await criar(db, "u-g", "RS", EMP)).body.data.id;
+  assert.equal((await detalhe(db, "u-dc", id)).body.temFunil, false);
+  nada(await enviar(db, "u-dc", id, { valor_estimado: 3000 }), "enviar");
+  nada(await situacao(db, "u-dc", id, { para: "aceita" }), "aceitar");
+  assert.equal(escritasNoFunil(db).length, 0);
+});
+
+await caso("FUNIL: oportunidade aberta da própria diretoria na empresa barra o envio da proposta do vendedor (409) e nada muda nela", async () => {
+  const db = novoDb();
+  const id = (await criar(db, "u-sup", "RS", EMP)).body.data.id;
+  db.tabelas.oportunidades.push({ id: "op-dc", vendedor_id: DC, empresa_visitada_id: EMP, unidade_id: U, etapa: "contato_feito", valor_estimado: null, servico_interesse: null, proxima_acao: "ZZTEST", proxima_acao_em: HOJE, updated_at: "2026-12-01T10:00:00Z" });
+  const antes = structuredClone(db.tabelas.oportunidades);
+  const r = await enviar(db, "u-dc", id, { valor_estimado: 3000 });
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  assert.deepEqual([db.tabelas.oportunidades, proposta(db, id).situacao, auditadas(db).length], [antes, "rascunho", 0]);
+});
+
+await caso("TESTE: a diretoria age na proposta de teste de outra pessoa da diretoria; sem Funil; vendedor segue sem ver", async () => {
+  const db = novoDb();
+  const id = (await criar(db, "u-dc", "RS", EMP_TESTE)).body.data.id;
+  nada(await editar(db, "u-g", id, { aos_cuidados: "Ana" }), "editar");
+  nada(await enviar(db, "u-g", id, { valor_estimado: 10 }), "enviar");
+  assert.equal(escritasNoFunil(db).length, 0);
+  assert.equal((await situacao(db, "u-sup", id, { para: "aceita" })).status, 404);
+});
+
+await caso("TS abaixo do ganho mínimo: a diretoria libera na proposta do vendedor (liberação no nome dela); o vendedor continua sem poder enviar (422)", async () => {
+  const db = novoDb();
+  const id = (await criar(db, "u-sup", "TS", EMP)).body.data.id;
+  nada(await editar(db, "u-dc", id, { conteudo: { ...conteudo("TS"), ganho_bp: 100, justificativa_ganho_minimo: "ZZTEST liberado" } }), "liberar");
+  assert.equal((await enviar(db, "u-sup", id)).status, 422);
+  nada(await enviar(db, "u-dc", id), "enviar");
+  assert.equal(db.tabelas.proposta_revisoes.at(-1).conteudo.liberacao_ganho.liberado_por_id, DC);
+});
+
+await caso("VENDEDOR na própria proposta: edição de rascunho não gera histórico, nem marca ou auditoria de diretoria", async () => {
+  const db = novoDb();
+  const id = (await criar(db, "u-sup", "RS", EMP)).body.data.id;
+  assert.equal((await detalhe(db, "u-sup", id)).body.agindoComoDiretoria, false);
+  nada(await editar(db, "u-sup", id, { aos_cuidados: "Ana" }), "editar");
+  assert.equal(historico(db, id).length, 1);
+  nada(await enviar(db, "u-sup", id, { valor_estimado: 3000 }), "enviar");
+  assert.ok(historico(db, id).every((h: any) => !/diretoria/.test(h.observacao ?? "")));
+  assert.equal(auditadas(db).length, 0);
 });
 
 console.log(`\n${total} casos OK${process.exitCode ? " (houve FALHAS)" : ""}`);

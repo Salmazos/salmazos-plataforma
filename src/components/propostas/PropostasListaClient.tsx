@@ -72,7 +72,7 @@ export default function PropostasListaClient({ podeCriar, gestor, vendedores, ab
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 16 }}>
         <div>
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: "#111827" }}>Propostas</h1>
-          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#6B7280" }}>{gestor && !podeCriar ? "Acompanhamento das propostas comerciais (somente leitura)." : "Propostas comerciais por cliente, com número oficial e revisões."}</p>
+          <p style={{ margin: "4px 0 0", fontSize: 13, color: "#6B7280" }}>{gestor && !podeCriar ? "Acompanhamento das propostas comerciais." : "Propostas comerciais por cliente, com número oficial e revisões."}</p>
         </div>
         {podeCriar && <button style={btnPrimario} onClick={() => router.push("/painel/comercial/propostas/nova")}>Nova proposta</button>}
       </div>

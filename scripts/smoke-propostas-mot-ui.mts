@@ -491,6 +491,14 @@ await caso("detalhe MOT enviada: valor estimado vem do servidor; planilha é a d
   assert.equal(botaoPorTexto(leitura, "Aceita"), undefined);
   assert.equal(botaoPorTexto(leitura, "Editar"), undefined);
 });
+await caso("detalhe MOT, diretoria em proposta alheia: aviso com o nome do vendedor, botão Editar e ações normais, sem o aviso de somente leitura", async () => {
+  const r = await montarDetalhe(detalheMot(), { agindoComoDiretoria: true });
+  const t = textoDe(r);
+  assert.match(t, /Você é da diretoria: as alterações ficam registradas no seu nome e a proposta continua sendo de Olver./);
+  assert.doesNotMatch(t, /somente leitura/);
+  assert.ok(botaoPorTexto(r, "Editar") && botaoPorTexto(r, "Marcar como enviada") && botaoPorTexto(r, "Cancelar"));
+  assert.doesNotMatch(textoDe(await montarDetalhe(detalheMot())), /Você é da diretoria/);
+});
 await caso("detalhe MOT: 'Marcar como enviada' abre a janela do MOT (sem campo de valor) e o envio manda só { para: 'enviada' }; o erro 'sem percentuais' aparece sem recarregar a tela", async () => {
   chamadas = [];
   resposta = () => ({ status: 409, corpo: { error: "Não há percentuais do MOT vigentes para esta data. Peça à diretoria para cadastrá-los." } });

@@ -10,7 +10,7 @@ import { PlanilhaTsView } from "@/components/propostas/PlanilhaTsView";
 import ModalSalvarModelo from "@/components/propostas/ModalSalvarModelo";
 import ModalMarcarEnviadaTs from "@/components/propostas/ModalMarcarEnviadaTs";
 import ModalSituacaoProposta, { type AcaoSituacao } from "@/components/propostas/ModalSituacaoProposta";
-import { Aviso, btnPerigo, btnPrimario, btnSecundario, cardStyle, fmtDataHora, fmtMoeda, lerResposta, SeloTeste, SituacaoBadge, ValidadeTexto } from "@/components/propostas/propostasUi";
+import { Aviso, avisoDaDiretoria, btnPerigo, btnPrimario, btnSecundario, cardStyle, fmtDataHora, fmtMoeda, lerResposta, SeloTeste, SituacaoBadge, ValidadeTexto } from "@/components/propostas/propostasUi";
 
 // Detalhe da proposta de Terceirização (variante do detalhe do MOT): PDF do rascunho e de cada revisão e "Marcar como enviada" sem digitar valor.
 
@@ -26,7 +26,7 @@ interface Contato { id: string; nome: string; cargo: string | null }
 
 const ROTULO_HISTORICO = (h: Historico) =>
   h.de === null ? `Criada como ${ROTULO_SITUACAO[h.para as SituacaoProposta] ?? h.para}`
-  : h.de === h.para ? "Revisão emitida"
+  : h.de === h.para ? (h.para === "rascunho" ? "Rascunho editado" : "Revisão emitida")
   : `${ROTULO_SITUACAO[h.de as SituacaoProposta] ?? h.de} → ${ROTULO_SITUACAO[h.para as SituacaoProposta] ?? h.para}`;
 
 interface Props {
@@ -35,6 +35,7 @@ interface Props {
   gestor: boolean;
   podeEditar: boolean;
   somenteLeitura: boolean;
+  agindoComoDiretoria?: boolean;
   temFunil: boolean;
   oportunidadeAbertaPropria: boolean;
   planilha: PlanilhaTsDetalhe | null;
@@ -43,7 +44,7 @@ interface Props {
   onRecarregar: () => Promise<void>;
 }
 
-export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somenteLeitura, temFunil, oportunidadeAbertaPropria, planilha, aviso, onAviso, onRecarregar }: Props) {
+export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somenteLeitura, agindoComoDiretoria = false, temFunil, oportunidadeAbertaPropria, planilha, aviso, onAviso, onRecarregar }: Props) {
   const [editando, setEditando] = useState(false);
   const [form, setForm] = useState<CamposTsForm | null>(null);
   const [previa, setPrevia] = useState<EstadoPreviaTs>({ previa: null, erro: null, status: null, carregando: false, mapa: [] });
@@ -72,7 +73,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
     setEditando(true);
     if (d.empresa_visitada_id) {
       try {
-        const r = await lerResposta<{ data: Contato[] }>(await fetch(`/api/comercial/propostas/empresas/${d.empresa_visitada_id}/contatos`));
+        const r = await lerResposta<{ data: Contato[] }>(await fetch(`/api/comercial/propostas/empresas/${d.empresa_visitada_id}/contatos?proposta_id=${d.id}`));
         if (r.ok) setContatos(r.json.data ?? []);
         else setErroEdicao(r.json.error ?? "Não foi possível carregar os contatos da empresa. O A/C continua digitável.");
       } catch {
@@ -169,6 +170,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
       {escreve && d.situacao === "rascunho" && !PDF_TS_DISPONIVEL && <div data-aviso-pdf style={{ fontSize: 13, color: "#6B7280", marginBottom: 10 }}>{MSG_PDF_TS_INDISPONIVEL}.</div>}
 
       {somenteLeitura && <Aviso tipo="info">Você está só acompanhando esta proposta (somente leitura).</Aviso>}
+      {agindoComoDiretoria && <Aviso tipo="info">{avisoDaDiretoria(d.vendedor_nome)}</Aviso>}
       {teste && <Aviso tipo="alerta">Proposta de TESTE: fora das listas dos vendedores e sem efeito no Funil.</Aviso>}
       {aviso && <Aviso tipo="alerta">{aviso}</Aviso>}
 
@@ -272,7 +274,7 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
           numero={d.numero} clienteNome={d.cliente_nome} validadeDias={d.validade_dias} hoje={hoje}
           planilha={planilha?.origem === "hoje" ? planilha.planilha : null}
           erroCalculo={planilha?.origem === "hoje" ? planilha.erro : "Não foi possível calcular o valor desta proposta. Recarregue a página."}
-          vendedorTemTelefone={!!d.vendedor_telefone?.trim()} temFunil={temFunil && !teste} teste={teste}
+          vendedorTemTelefone={!!d.vendedor_telefone?.trim()} outroVendedor={agindoComoDiretoria ? d.vendedor_nome : null} temFunil={temFunil && !teste} teste={teste}
           onClose={() => setModalEnviada(false)} onConfirmar={() => mudarSituacao({ para: "enviada" })}
         />
       )}
