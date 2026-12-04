@@ -6,6 +6,8 @@ import { formatarDataSemFuso } from "@/lib/utils";
 import { RESCISAO_MODALIDADE_LABEL } from "@/lib/rescisaoModalidade";
 import { hojeBrasiliaISO } from "@/lib/rescisaoProgramada";
 import { asoDemissionalPendente, diasDesdeDesligamento } from "@/lib/asoDemissionalRegras";
+import { lancamentoSaidaDaRescisao } from "@/lib/rescisaoFaturamento";
+import ModalContaPagarHortolandia from "./ModalContaPagarHortolandia";
 import ModalEditarRescisao from "./ModalEditarRescisao";
 import ModalAnexarAsoDemissional from "./ModalAnexarAsoDemissional";
 
@@ -38,13 +40,21 @@ interface ClienteOption {
 interface Props {
   rescisoesIniciais: RescisaoRow[];
   clientes: ClienteOption[];
+  podeLancarFaturamento?: boolean;
+}
+
+// Resposta de GET /api/rescisoes/[id]/lancamento-faturamento.
+interface DadosLancamento {
+  unidade_id: string;
+  usa_unidade_faturamento: boolean;
+  ja_lancada: boolean;
 }
 
 function moeda(v: number | null): string {
   return v != null ? v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—";
 }
 
-export default function RescisoesPageClient({ rescisoesIniciais, clientes }: Props) {
+export default function RescisoesPageClient({ rescisoesIniciais, clientes, podeLancarFaturamento = false }: Props) {
   const searchParams = useSearchParams();
   const rescisaoFocoId = searchParams.get("rescisao");
   // Deep-link do aviso diário de ASO pendente: abre a lista já filtrada.
@@ -61,6 +71,11 @@ export default function RescisoesPageClient({ rescisoesIniciais, clientes }: Pro
   const [dataFim, setDataFim] = useState("");
   const [rescisaoEditando, setRescisaoEditando] = useState<RescisaoRow | null>(null);
   const [alterandoFaturadoId, setAlterandoFaturadoId] = useState<string | null>(null);
+
+  const [consultandoLancamentoId, setConsultandoLancamentoId] = useState<string | null>(null);
+  const [avisoJaLancada, setAvisoJaLancada] = useState<{ rescisao: RescisaoRow; dados: DadosLancamento } | null>(null);
+  const [lancando, setLancando] = useState<{ rescisao: RescisaoRow; dados: DadosLancamento } | null>(null);
+  const [lancadaId, setLancadaId] = useState<string | null>(null);
 
   // Deep-link do sino/popup/e-mail: limpa os filtros (que poderiam esconder a linha) e
   // rola até a rescisão referenciada assim que a lista estiver na tela.
@@ -123,6 +138,26 @@ export default function RescisoesPageClient({ rescisoesIniciais, clientes }: Pro
     }
   };
 
+  const handleLancar = async (e: React.MouseEvent, r: RescisaoRow) => {
+    e.stopPropagation();
+    if (consultandoLancamentoId) return;
+    setConsultandoLancamentoId(r.id);
+    setAvisoJaLancada(null);
+    setLancadaId(null);
+    try {
+      const res = await fetch(`/api/rescisoes/${r.id}/lancamento-faturamento`);
+      const json = await res.json();
+      if (!res.ok) { alert(json.error || "Erro ao abrir o lançamento."); return; }
+      const dados = json.data as DadosLancamento;
+      if (dados.ja_lancada) setAvisoJaLancada({ rescisao: r, dados });
+      else setLancando({ rescisao: r, dados });
+    } catch {
+      alert("Erro de conexão. Tente novamente.");
+    } finally {
+      setConsultandoLancamentoId(null);
+    }
+  };
+
   const handleAtualizada = (atualizada: RescisaoRow) => {
     setRescisoes((prev) => prev.map((r) => (r.id === atualizada.id ? atualizada : r)));
     setRescisaoEditando(null);
@@ -162,7 +197,7 @@ export default function RescisoesPageClient({ rescisoesIniciais, clientes }: Pro
         <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
           <thead>
             <tr style={{ borderBottom: "1px solid #F3F4F6" }}>
-              {["Funcionário", "Empresa", "Data desligamento", "Modalidade", "Valor rescisão", "Data Pag. Rescisão", "Valor guia", "Data Pag. Guia", "Pago", "ASO"].map((h) => (
+              {["Funcionário", "Empresa", "Data desligamento", "Modalidade", "Valor rescisão", "Data Pag. Rescisão", "Valor guia", "Data Pag. Guia", "Pago", "ASO", ...(podeLancarFaturamento ? ["Faturamento"] : [])].map((h) => (
                 <th key={h} style={{ textAlign: "left", padding: "10px 12px", fontSize: 11, fontWeight: 700, color: "#6B7280", textTransform: "uppercase" }}>
                   {h}
                 </th>
@@ -172,7 +207,7 @@ export default function RescisoesPageClient({ rescisoesIniciais, clientes }: Pro
           <tbody>
             {filtradas.length === 0 ? (
               <tr>
-                <td colSpan={10} style={{ padding: "40px 12px", textAlign: "center", color: "#9CA3AF" }}>
+                <td colSpan={podeLancarFaturamento ? 11 : 10} style={{ padding: "40px 12px", textAlign: "center", color: "#9CA3AF" }}>
                   Nenhuma rescisão encontrada.
                 </td>
               </tr>
@@ -239,6 +274,31 @@ export default function RescisoesPageClient({ rescisoesIniciais, clientes }: Pro
                       </button>
                     </div>
                   </td>
+                  {podeLancarFaturamento && (
+                    <td style={{ padding: "10px 12px", minWidth: 220 }} onClick={(e) => e.stopPropagation()}>
+                      <button
+                        onClick={(e) => handleLancar(e, r)}
+                        disabled={consultandoLancamentoId === r.id}
+                        className="btn-outline disabled:opacity-50"
+                        style={{ padding: "4px 10px", fontSize: 12 }}
+                      >
+                        Lançar em Faturamento Unidades
+                      </button>
+                      {avisoJaLancada?.rescisao.id === r.id && (
+                        <div role="status" className="text-amber-900 text-xs bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 mt-2">
+                          <p>Esta rescisão já foi lançada em Faturamento Unidades.</p>
+                          <p className="mt-1">Editar a rescisão não altera a saída já lançada.</p>
+                          <button
+                            onClick={() => { setLancando(avisoJaLancada); setAvisoJaLancada(null); }}
+                            className="text-xs font-semibold underline mt-1"
+                          >
+                            Abrir mesmo assim
+                          </button>
+                        </div>
+                      )}
+                      {lancadaId === r.id && <p className="text-green-700 text-xs mt-2">Lançamento criado em Faturamento Unidades.</p>}
+                    </td>
+                  )}
                 </tr>
               ))
             )}
@@ -254,6 +314,24 @@ export default function RescisoesPageClient({ rescisoesIniciais, clientes }: Pro
             setRescisoes((prev) => prev.map((r) => (r.id === atualizada.id ? atualizada : r)));
             setRescisaoAnexandoAso(null);
           }}
+        />
+      )}
+
+      {podeLancarFaturamento && lancando && (
+        <ModalContaPagarHortolandia
+          unidadeId={lancando.dados.unidade_id}
+          usaUnidadeFaturamento={lancando.dados.usa_unidade_faturamento}
+          unidadeFaturamentoPadrao=""
+          conta={null}
+          // O aviso pode ficar aberto enquanto a linha é editada: o preenchimento usa os dados atuais dela.
+          inicial={lancamentoSaidaDaRescisao(rescisoes.find((r) => r.id === lancando.rescisao.id) ?? lancando.rescisao)}
+          rescisaoId={lancando.rescisao.id}
+          onClose={() => setLancando(null)}
+          onSalva={() => {
+            setLancadaId(lancando.rescisao.id);
+            setLancando(null);
+          }}
+          onExcluida={() => setLancando(null)}
         />
       )}
 

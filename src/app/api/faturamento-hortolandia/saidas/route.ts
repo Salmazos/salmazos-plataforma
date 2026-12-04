@@ -51,6 +51,12 @@ export async function POST(request: NextRequest) {
   void _ignorada;
 
   const svc = createServiceClient();
+  if (campos.rescisao_id) {
+    const { data: rescisao } = await svc.from("rescisoes").select("unidade_id").eq("id", campos.rescisao_id).maybeSingle();
+    if (!rescisao || rescisao.unidade_id !== unidadeId) {
+      return NextResponse.json({ error: "A rescisão não é desta unidade." }, { status: 400 });
+    }
+  }
   const { data, error } = await svc
     .from("contas_pagar_hortolandia")
     .insert({ ...campos, ...faturamento.campo, unidade_id: unidadeId, criado_por: user.id })
@@ -64,7 +70,7 @@ export async function POST(request: NextRequest) {
     acao: "conta_pagar_hortolandia_criada",
     entidade: "contas_pagar_hortolandia",
     entidade_id: data.id,
-    detalhes: { valor: data.valor, data_pagamento: data.data_pagamento, responsavel: data.responsavel },
+    detalhes: { valor: data.valor, data_pagamento: data.data_pagamento, responsavel: data.responsavel, ...(campos.rescisao_id ? { rescisao_id: campos.rescisao_id } : {}) },
   });
 
   return NextResponse.json({ data });

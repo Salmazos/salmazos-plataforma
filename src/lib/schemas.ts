@@ -1790,8 +1790,10 @@ const contaPagarHortolandiaBase = z.object({
 });
 
 // Mesma regra da entrada: unidade só na criação, a edição nunca troca.
+// rescisao_id (botão da tela Rescisões) também só na criação: serve ao aviso "já lançada" e nunca muda depois.
 export const contaPagarHortolandiaCreateSchema = contaPagarHortolandiaBase.extend({
   unidade_id: z.string().uuid("Unidade é obrigatória"),
+  rescisao_id: z.string().uuid("Rescisão inválida").optional(),
 });
 
 export const contaPagarHortolandiaUpdateSchema = contaPagarHortolandiaBase.partial();

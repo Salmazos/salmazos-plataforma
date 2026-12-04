@@ -3,6 +3,7 @@ import { createClient, createServiceClient } from "@/lib/supabase/server";
 import RescisoesPageClient from "@/components/RescisoesPageClient";
 import { podeAcessarFuncionarios } from "@/lib/funcionariosAuth";
 import { contextoRH } from "@/lib/rhUnidadeAuth";
+import { podeAcessarFaturamentoHortolandia } from "@/lib/faturamentoHortolandiaAuth";
 import SemAcessoPainel from "@/components/SemAcessoPainel";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,8 @@ export default async function RescisoesPage() {
   const ctxRH = await contextoRH(user);
   if (!ctxRH) return <SemAcessoPainel />;
   const unidadeRH = ctxRH.todasUnidades ? null : ctxRH.unidadeId;
+  // Mesmo gate do botão da Cobrança R&S: aba de Faturamento Unidades + quem vê todas as unidades (só esse escreve lá).
+  const podeLancarFaturamento = ctxRH.todasUnidades && (await podeAcessarFaturamentoHortolandia(user));
 
   const svc = createServiceClient();
   let rescisoesQuery = svc
@@ -40,6 +43,7 @@ export default async function RescisoesPage() {
     <RescisoesPageClient
       rescisoesIniciais={rescisoes ?? []}
       clientes={clientes ?? []}
+      podeLancarFaturamento={podeLancarFaturamento}
     />
   );
 }

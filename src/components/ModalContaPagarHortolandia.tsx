@@ -6,6 +6,7 @@ import CampoUnidadeFaturamento from "@/components/ui/CampoUnidadeFaturamento";
 import { MSG_UNIDADE_FATURAMENTO_OBRIGATORIA } from "@/lib/unidadeFaturamento";
 import type { ServicoRow } from "@/lib/servicosEspecializados";
 import type { ContaPagarRow } from "./FaturamentoHortolandiaPageClient";
+import type { LancamentoSaidaInicial } from "@/lib/rescisaoFaturamento";
 
 interface Props {
   // null = empresa que não é unidade (Serviços Especializados): clientes das duas unidades e nada de unidade_id no corpo.
@@ -18,6 +19,9 @@ interface Props {
   // Só a Serviços Especializados passa a lista: o serviço/orçamento é obrigatório e a saída vira custo dele.
   servicos?: ServicoRow[];
   conta: ContaPagarRow | null;
+  // Pré-preenchimento da criação (tudo editável) e a rescisão de origem, gravada junto com o lançamento.
+  inicial?: LancamentoSaidaInicial;
+  rescisaoId?: string;
   onClose: () => void;
   onSalva: (row: ContaPagarRow) => void;
   onExcluida: (id: string) => void;
@@ -32,7 +36,10 @@ interface FormState {
   unidade_faturamento: string;
 }
 
-function estadoInicial(conta: ContaPagarRow | null, padrao: string): FormState {
+function estadoInicial(conta: ContaPagarRow | null, padrao: string, inicial?: LancamentoSaidaInicial): FormState {
+  if (!conta && inicial) {
+    return { ...estadoInicial(null, padrao), ...inicial };
+  }
   return {
     servico_id: conta?.servicoId ?? "",
     data_pagamento: conta?.dataPagamento ?? "",
@@ -43,8 +50,8 @@ function estadoInicial(conta: ContaPagarRow | null, padrao: string): FormState {
   };
 }
 
-export default function ModalContaPagarHortolandia({ unidadeId, apiBase = "/api/faturamento-hortolandia", usaUnidadeFaturamento, unidadeFaturamentoPadrao, servicos, conta, onClose, onSalva, onExcluida }: Props) {
-  const [form, setForm] = useState<FormState>(estadoInicial(conta, unidadeFaturamentoPadrao));
+export default function ModalContaPagarHortolandia({ unidadeId, apiBase = "/api/faturamento-hortolandia", usaUnidadeFaturamento, unidadeFaturamentoPadrao, servicos, conta, inicial, rescisaoId, onClose, onSalva, onExcluida }: Props) {
+  const [form, setForm] = useState<FormState>(estadoInicial(conta, unidadeFaturamentoPadrao, inicial));
   // Só serviços não cancelados (mais o da própria saída, se ele foi cancelado depois, para a edição continuar mostrando).
   const servicosDisponiveis = (servicos ?? []).filter((s) => s.situacao !== "cancelado" || s.id === conta?.servicoId);
   const [salvando, setSalvando] = useState(false);
@@ -79,7 +86,7 @@ export default function ModalContaPagarHortolandia({ unidadeId, apiBase = "/api/
           method: conta ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
           // Unidade só na criação — a edição nunca troca a unidade do lançamento.
-          body: JSON.stringify(conta || !unidadeId ? payload : { ...payload, unidade_id: unidadeId }),
+          body: JSON.stringify(conta || !unidadeId ? payload : { ...payload, unidade_id: unidadeId, ...(rescisaoId ? { rescisao_id: rescisaoId } : {}) }),
         }
       );
       const json = await res.json();
