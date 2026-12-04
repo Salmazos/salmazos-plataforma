@@ -3,9 +3,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ROTULO_MODELO, ROTULO_SITUACAO, numeroComRevisao, type SituacaoProposta } from "@/lib/propostas";
-import { formatarPct, oferecaReposicao, PADROES_RS, quantidadeItensFixosRs, type CondicoesRs } from "@/lib/propostaModelos";
+import { formatarPct, oferecaReposicao, PADROES_RS, TEXTO_INTRODUTORIO_PADRAO_RS, quantidadeItensFixosRs, type CondicoesRs } from "@/lib/propostaModelos";
 import CamposProposta, { camposDeProposta, conteudoDoForm, validadeDoForm, type CamposForm } from "@/components/propostas/CamposProposta";
 import ModalMarcarEnviada from "@/components/propostas/ModalMarcarEnviada";
+import { CampoLido, SecaoParametros, TextoDaProposta } from "@/components/propostas/ParametrosPreenchidos";
 import ModalSituacaoProposta, { type AcaoSituacao } from "@/components/propostas/ModalSituacaoProposta";
 import PropostaDetalheMot from "@/components/propostas/PropostaDetalheMot";
 import PropostaDetalheTs from "@/components/propostas/PropostaDetalheTs";
@@ -233,6 +234,10 @@ export default function PropostaDetalheClient({ id, gestor = false }: { id: stri
             {par("Enviada em", d.enviada_em ? fmtDataHora(d.enviada_em) : null)}
             {par("Validade", d.validade_ate ? <ValidadeTexto validadeAte={d.validade_ate} situacao={d.situacao} hoje={hoje} /> : `${d.validade_dias} dias a partir do envio`)}
           </div>
+          <SecaoParametros>
+            {d.validade_ate && <CampoLido rotulo="Validade preenchida">{`${d.validade_dias} dias`}</CampoLido>}
+            <TextoDaProposta chave="introducao" rotulo="Texto introdutório" texto={d.conteudo?.texto_introdutorio} padrao={TEXTO_INTRODUTORIO_PADRAO_RS} />
+          </SecaoParametros>
           <div style={{ borderTop: "1px solid #F3F4F6", marginTop: 14, paddingTop: 14 }}>
             <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Condições</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>

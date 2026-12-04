@@ -3,11 +3,12 @@
 import React, { useRef, useState } from "react";
 import Link from "next/link";
 import { ROTULO_MODELO, ROTULO_SITUACAO, numeroComRevisao, type SituacaoProposta } from "@/lib/propostas";
-import { numeroClausulaAdicionalMot, type ConteudoMot } from "@/lib/propostaMot";
+import { TEXTO_INTRODUTORIO_PADRAO_MOT, numeroClausulaAdicionalMot, type ConteudoMot } from "@/lib/propostaMot";
 import type { PlanilhaMotDetalhe } from "@/lib/propostaServico";
 import { camposMotDeProposta, conteudoMotDoForm, validadeMotDoForm, type CamposMotForm } from "@/components/propostas/CamposPropostaMot";
 import CamposPropostaMot from "@/components/propostas/CamposPropostaMot";
 import { ResumoFuncoesMot } from "@/components/propostas/PlanilhaMotView";
+import { CampoLido, SecaoParametros, TextoDaProposta } from "@/components/propostas/ParametrosPreenchidos";
 import ModalSalvarModelo from "@/components/propostas/ModalSalvarModelo";
 import ModalMarcarEnviadaMot from "@/components/propostas/ModalMarcarEnviadaMot";
 import ModalSituacaoProposta, { type AcaoSituacao } from "@/components/propostas/ModalSituacaoProposta";
@@ -192,17 +193,22 @@ export default function PropostaDetalheMot({ d, hoje, gestor = false, podeEditar
             <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Funções</div>
             <div style={{ overflowX: "auto" }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-                <thead><tr style={{ textAlign: "left", color: "#6B7280" }}><th style={{ padding: "4px 8px" }}>Área</th><th style={{ padding: "4px 8px" }}>Descrição</th><th style={{ padding: "4px 8px" }}>Jornada</th><th style={{ padding: "4px 8px" }}>Horário</th></tr></thead>
+                <thead><tr style={{ textAlign: "left", color: "#6B7280" }}><th style={{ padding: "4px 8px" }}>Área</th><th style={{ padding: "4px 8px" }}>Descrição</th><th style={{ padding: "4px 8px" }}>Salário</th><th style={{ padding: "4px 8px" }}>Jornada</th><th style={{ padding: "4px 8px" }}>Horário</th></tr></thead>
                 <tbody>
                   {funcoes.map((f, i) => (
                     <tr key={i} data-funcao={i} style={{ borderTop: "1px solid #F3F4F6" }}>
-                      <td style={{ padding: "4px 8px" }}>{f.area}</td><td style={{ padding: "4px 8px" }}>{f.descricao || "—"}</td><td style={{ padding: "4px 8px" }}>{f.jornada}</td><td style={{ padding: "4px 8px" }}>{f.horario}</td>
+                      <td style={{ padding: "4px 8px" }}>{f.area}</td><td style={{ padding: "4px 8px" }}>{f.descricao || "—"}</td><td style={{ padding: "4px 8px", whiteSpace: "nowrap" }}>{f.salario_centavos > 0 ? fmtMoeda(f.salario_centavos / 100) : "—"}</td><td style={{ padding: "4px 8px" }}>{f.jornada}</td><td style={{ padding: "4px 8px" }}>{f.horario}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           </div>
+
+          <SecaoParametros>
+            {d.validade_ate && <CampoLido rotulo="Validade preenchida">{`${d.validade_dias} dias`}</CampoLido>}
+            <TextoDaProposta chave="introducao" rotulo="Texto introdutório" texto={d.conteudo?.texto_introdutorio} padrao={TEXTO_INTRODUTORIO_PADRAO_MOT} />
+          </SecaoParametros>
 
           <div style={{ borderTop: "1px solid #F3F4F6", marginTop: 14, paddingTop: 14 }}>
             <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Planilha de valores</div>

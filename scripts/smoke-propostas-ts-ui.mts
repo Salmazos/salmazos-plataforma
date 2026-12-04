@@ -18,7 +18,7 @@ import { extractTextItems, getDocumentProxy } from "unpdf";
 import { gerarPdfPropostaTs } from "@/lib/propostaPdfTs";
 import CampoMoeda from "@/components/ui/CampoMoeda";
 import { MODELOS_ATIVOS, modeloDisponivel } from "@/lib/propostas";
-import { PDF_TS_DISPONIVEL, conteudoTsSchema, montarSnapshotTs, type LiberacaoGanhoTs } from "@/lib/propostaTs";
+import { PDF_TS_DISPONIVEL, conteudoTsParaPerfil, conteudoTsSchema, montarSnapshotTs, type LiberacaoGanhoTs } from "@/lib/propostaTs";
 import { MSG_GANHO_TS_NAO_CONFIGURADO, PARAMETROS_TS_INICIAIS, calcularPostoTs, precoDoCustoTs, type ParametrosTs } from "@/lib/propostaTsCalculo";
 import { previaTs } from "@/lib/propostaServico";
 import { hojeSaoPaulo } from "@/lib/comercial";
@@ -733,6 +733,36 @@ await caso("DETALHE TS enviada: revisões listadas com link de PDF; ações de s
   assert.match(textoDe(leitura), /somente leitura/);
   assert.equal(botaoPorTexto(leitura, "Aceita"), undefined);
   assert.equal(botaoPorTexto(leitura, "Editar"), undefined);
+});
+await caso("DETALHE TS parâmetros preenchidos: diretoria vê tudo (inclusive ganho, preço manual e justificativas); o vendedor, com o conteúdo filtrado pela API, não vê os da diretoria; textos editados marcados; aberto só no rascunho", async () => {
+  const conteudo = conteudoTsSchema.parse({
+    servicos: [
+      { modo: "postos", nome: "Limpeza", equipamentos: "Enceradeira", observacao: "Sem domingos", preco_manual_centavos: 912300, justificativa_preco_manual: "Acordo antigo", postos: [{
+        funcao: "Auxiliar", escala: "12x36", escala_texto: "12x36, seg a dom", horas_semanais: 42, horas_mensais: 210, efetivos: 2, salario_centavos: 183740,
+        adicionais: [{ tipo: "insalubridade", modo: "percentual", percentual_bp: 2000 }, { tipo: "outro", rotulo: "Risco", modo: "valor", valor_centavos: 12300 }],
+        beneficios: [{ tipo: "refeicao", quem_paga: "salmazos", valor_dia_centavos: 2500, dias_no_mes: 15 }, { tipo: "vale_transporte", quem_paga: "cliente" }],
+        uniforme_epi_centavos: 4567, uniforme_epi_quem_paga: "cliente", insumos_centavos: 0, operacao_centavos: 7890,
+      }] },
+      { modo: "fechado", nome: "Jardinagem", fechado: { descricao: "Equipe externa", custo_centavos: 345600 } },
+    ],
+    texto_introdutorio: "Introdução especial", clausulas_padrao: { reajuste: "Reajuste em maio." }, clausula_cobertura: false, ganho_bp: 2750, justificativa_ganho_minimo: "Cliente âncora",
+  });
+  const g = await montarDetalhe(detalheTs({ conteudo: conteudo as any }), null, { gestor: true });
+  const t = textoDe(g);
+  for (const re of [/Escala 12x36/, /12x36, seg a dom/, /Horas semanais 42/, /Horas mensais 210/, /Salário R\$\s?1\.837,40/, /Insalubridade — 20% do salário/, /Outro adicional: Risco — R\$\s?123,00/,
+    /Valor por dia R\$\s?25,00 · 15 dias no mês · R\$\s?375,00 por mês · Quem paga: Salmazos/, /Vale-transporte — — · Quem paga: Cliente/, /Uniforme \/ EPI R\$\s?45,67 · Quem paga: Cliente/,
+    /Insumos — · Quem paga: Salmazos/, /Operação R\$\s?78,90/, /Enceradeira/, /Sem domingos/, /Equipe externa/, /Introdução especial/, /Reajuste em maio\./, /editada nesta proposta/,
+    /Cláusula: Faturamento texto padrão/, /Cláusula: Cobertura de faltas não entra nesta proposta/, /R\$\s?9\.123,00/, /Acordo antigo/, /27,5%/, /Cliente âncora/, /R\$\s?3\.456,00/]) assert.match(t, re);
+  assert.equal(porData(g, "data-param-posto").length, 1);
+  assert.equal(porData(g, "data-param-servico", 0)[0].props.open, true, "rascunho: aberto");
+  const v = await montarDetalhe(detalheTs({ conteudo: conteudoTsParaPerfil(conteudo, false) as any, situacao: "enviada", validade_ate: "2026-11-30" }), null);
+  const tv = textoDe(v);
+  assert.match(tv, /Salário R\$\s?1\.837,40/);
+  assert.match(tv, /Equipe externa/);
+  assert.match(tv, /Validade preenchida 10 dias/);
+  assert.doesNotMatch(tv, /Preço manual|9\.123,00|Acordo antigo|Ganho sobre|27,5%|Cliente âncora|Custo do serviço|3\.456,00/);
+  assert.equal(porData(v, "data-param-diretoria").length, 0);
+  assert.equal(porData(v, "data-param-servico", 0)[0].props.open, false, "enviada: recolhido (o texto continua na página)");
 });
 await caso("DETALHE TS sem planilha (ganho não configurado): mostra o aviso; o link 'Configurar percentuais' só para o gestor", async () => {
   const sem = { origem: "hoje", planilha: null, erro: MSG_GANHO_TS_NAO_CONFIGURADO };

@@ -7,6 +7,7 @@ import { MSG_PDF_TS_INDISPONIVEL, PDF_TS_DISPONIVEL, rotuloEscalaTs, type Conteu
 import type { PlanilhaTsDetalhe } from "@/lib/propostaServico";
 import CamposPropostaTs, { bloqueioTs, camposTsDeProposta, conteudoTsDoForm, validadeTsDoForm, type CamposTsForm, type EstadoPreviaTs } from "@/components/propostas/CamposPropostaTs";
 import { PlanilhaTsView } from "@/components/propostas/PlanilhaTsView";
+import ParametrosTsPreenchidos from "@/components/propostas/ParametrosTsPreenchidos";
 import ModalSalvarModelo from "@/components/propostas/ModalSalvarModelo";
 import ModalMarcarEnviadaTs from "@/components/propostas/ModalMarcarEnviadaTs";
 import ModalSituacaoProposta, { type AcaoSituacao } from "@/components/propostas/ModalSituacaoProposta";
@@ -214,6 +215,8 @@ export default function PropostaDetalheTs({ d, hoje, gestor, podeEditar, somente
               </table>
             </div>
           </div>
+
+          <ParametrosTsPreenchidos conteudo={d.conteudo} gestor={gestor} aberto={d.situacao === "rascunho"} validadeDias={d.validade_ate ? d.validade_dias : null} />
 
           <div style={{ borderTop: "1px solid #F3F4F6", marginTop: 14, paddingTop: 14 }}>
             <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Planilha de valores</div>

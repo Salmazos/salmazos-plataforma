@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import React, { useState } from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import CamposProposta, { camposDeProposta, camposPadrao, conteudoDoForm, moverClausula, type CamposForm } from "@/components/propostas/CamposProposta";
+import PropostaDetalheClient from "@/components/propostas/PropostaDetalheClient";
 import { conteudoRsSchema, TEXTO_INTRODUTORIO_PADRAO_RS, MAX_CLAUSULAS_ADICIONAIS } from "@/lib/propostaModelos";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -107,5 +108,35 @@ await caso("campos desabilitados: sem botões de adicionar/mover/remover e texta
   const r = await montar({ ...camposPadrao(), clausulas_adicionais: ["x"] }, true);
   assert.equal(botoes(r).length, 0);
   assert.ok(textareas(r).every((t) => t.props.disabled === true));
+});
+// ── Detalhe (leitura dos parâmetros) ──
+const detalheRs = (extra: Record<string, unknown> = {}) => ({
+  id: "p1", numero: "ZZ-0001/26", modelo: "RS", revisao_atual: 0, situacao: "rascunho", cliente_nome: "cliente teste", aos_cuidados: "Ana", empresa_visitada_id: null,
+  conteudo: conteudoRsSchema.parse(conteudoDoForm(camposPadrao())), validade_dias: 15, validade_ate: null, valor_estimado: null, enviada_em: null, updated_at: "2026-11-20T10:00:00Z",
+  vendedor_nome: "Olver", vendedor_telefone: "1", revisoes: [], historico: [], ...extra,
+});
+async function montarDetalheRs(d: unknown) {
+  (globalThis as any).fetch = async () => new Response(JSON.stringify({ data: d, hoje: "2026-11-20", podeEditar: true, somenteLeitura: false }), { status: 200, headers: { "Content-Type": "application/json" } });
+  let r!: TestRenderer.ReactTestRenderer;
+  await act(async () => { r = TestRenderer.create(React.createElement(PropostaDetalheClient, { id: "p1" })); });
+  await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+  return r;
+}
+const textoCorrido = (r: TestRenderer.ReactTestRenderer) => {
+  const partes: string[] = [];
+  const visita = (n: any) => { if (n == null) return; if (typeof n === "string") { partes.push(n); return; } (Array.isArray(n) ? n : n.children ?? []).forEach(visita); };
+  visita(r.toJSON());
+  return partes.join(" ").replace(/\s+/g, " ");
+};
+await caso("detalhe R&S: texto introdutório padrão aparece como 'texto padrão'; no rascunho a validade não é repetida", async () => {
+  const t = textoCorrido(await montarDetalheRs(detalheRs()));
+  assert.match(t, /Parâmetros preenchidos Texto introdutório texto padrão/);
+  assert.doesNotMatch(t, /Validade preenchida/);
+});
+await caso("detalhe R&S enviada: texto editado marcado e visível; validade preenchida em dias", async () => {
+  const conteudo = { ...detalheRs().conteudo, texto_introdutorio: "Introdução especial" };
+  const t = textoCorrido(await montarDetalheRs(detalheRs({ situacao: "enviada", validade_ate: "2026-12-05", conteudo })));
+  assert.match(t, /editada nesta proposta\s+Introdução especial/);
+  assert.match(t, /Validade preenchida 15 dias/);
 });
 console.log(`\n${total} casos OK`);

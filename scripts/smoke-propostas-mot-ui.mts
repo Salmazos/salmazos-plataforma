@@ -464,6 +464,17 @@ await caso("detalhe MOT (rascunho de teste): funções, planilha com os valores 
   assert.equal(r.root.findAll((n) => n.type === "button" && n.props["data-pdf-mot"] !== undefined).length, 0, "nenhum botão desabilitado de PDF");
   assert.ok(botaoPorTexto(r, "Marcar como enviada") && botaoPorTexto(r, "Editar") && botaoPorTexto(r, "Cancelar"));
 });
+await caso("detalhe MOT parâmetros preenchidos: salário na tabela de funções (mesmo sem planilha), texto padrão ou editado, validade em dias depois do envio; sem percentuais", async () => {
+  const semPlanilha = await montarDetalhe(detalheMot(), { planilha: { origem: "hoje", previa: null, erro: "sem percentuais" } });
+  assert.match(txt(porData(semPlanilha, "data-funcao", 0)[0]), /R\$\s?1\.000,00/);
+  assert.match(txt(porData(semPlanilha, "data-funcao", 1)[0]), /R\$\s?3\.200,00/);
+  assert.match(textoDe(semPlanilha), /Parâmetros preenchidos Texto introdutório texto padrão/);
+  const r = await montarDetalhe(detalheMot({ situacao: "enviada", validade_ate: "2026-11-30", conteudo: { ...CONTEUDO, texto_introdutorio: "Introdução especial" } }));
+  const t = textoDe(r);
+  assert.match(t, /editada nesta proposta\s+Introdução especial/);
+  assert.match(t, /Validade preenchida 10 dias/);
+  assert.doesNotMatch(t, /\d,\d+%|pontos-base/);
+});
 await caso("detalhe MOT: PDF como o R&S — rascunho 'Gerar PDF do rascunho'; enviada 'Gerar PDF (Rev. N)' e 'Ver PDF' por revisão com ?rev=N; cancelada que nunca foi enviada não tem PDF", async () => {
   const revs = [{ id: "r1", revisao: 1, template_versao: 1, vendedor_nome: "Olver", created_at: "2026-11-20T12:00:00Z" }, { id: "r0", revisao: 0, template_versao: 1, vendedor_nome: "Olver", created_at: "2026-11-20T11:00:00Z" }];
   const r = await montarDetalhe(detalheMot({ situacao: "enviada", revisao_atual: 1, revisoes: revs, valor_estimado: 7936.57, enviada_em: "2026-11-20T12:00:00Z", validade_ate: "2026-11-30" }));
