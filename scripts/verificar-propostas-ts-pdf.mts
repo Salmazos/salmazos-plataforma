@@ -106,8 +106,8 @@ await caso("CLÁUSULAS: introdução e as quatro padrão numeradas; cobertura de
   tem(sem.texto, "ZZTEST reajuste combinado.", "ZZTEST cláusula extra.");
   for (const n of ["1.1", "1.2", "1.3", "1.4"]) assert.ok(sem.itens.includes(n), n);
   assert.ok(!sem.itens.includes("1.5"));
-  assert.equal(CLAUSULAS_PADRAO_TS.reajuste, "Haverá reajuste na data-base da categoria, de acordo com o dissídio ou a convenção coletiva. (Janeiro)");
-  tem(ligada.texto.replace(/ /g, ""), "convençãocoletiva.(Janeiro)");
+  assert.equal(CLAUSULAS_PADRAO_TS.reajuste, "Haverá reajuste na data-base da categoria, de acordo com o dissídio ou a convenção coletiva (Janeiro).");
+  tem(ligada.texto.replace(/ /g, ""), "convençãocoletiva(Janeiro).");
   assert.deepEqual(clausulasDaPropostaTs({ clausula_cobertura: false, clausulas_padrao: { faturamento: "  " } }), [CLAUSULAS_PADRAO_TS.faturamento, CLAUSULAS_PADRAO_TS.encargos, CLAUSULAS_PADRAO_TS.reajuste]);
 });
 
