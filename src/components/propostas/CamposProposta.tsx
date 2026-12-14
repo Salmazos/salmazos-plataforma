@@ -2,7 +2,7 @@
 
 import React from "react";
 import {
-  MAX_CLAUSULAS_ADICIONAIS, MAX_CLAUSULA_ADICIONAL, MAX_TEXTO_INTRODUTORIO, PADROES_RS, TEXTO_INTRODUTORIO_PADRAO_RS, quantidadeItensFixosRs, type ConteudoRs,
+  MAX_CLAUSULAS_ADICIONAIS, MAX_CLAUSULA_ADICIONAL, MAX_TEXTO_INTRODUTORIO, MSG_UMA_TAXA, PADROES_RS, TEXTO_INTRODUTORIO_PADRAO_RS, quantidadeItensFixosRs, type ConteudoRs,
 } from "@/lib/propostaModelos";
 import { caracteresOmitidos } from "@/lib/propostaTexto";
 import { VALIDADE_MAX_DIAS, VALIDADE_MIN_DIAS, VALIDADE_PADRAO_DIAS } from "@/lib/propostas";
@@ -90,6 +90,11 @@ export function primeiroNumeroAdicionalDoForm(f: CamposForm): number {
   return quantidadeItensFixosRs(Number.isFinite(taxa) ? taxa : PADROES_RS.taxa_cancelamento_pct) + 1;
 }
 
+// Só o caso "nenhuma das duas" (em branco ou 0): valor inválido fica para o servidor, com a mensagem dele.
+export function semNenhumaTaxa(f: Pick<CamposForm, "taxa_sem_reposicao_pct" | "taxa_com_reposicao_pct">): boolean {
+  return [f.taxa_sem_reposicao_pct, f.taxa_com_reposicao_pct].every((v) => Number(numero(v)) === 0);
+}
+
 export const validadeDoForm = (f: CamposForm) => numero(f.validade_dias);
 
 interface Props {
@@ -168,12 +173,13 @@ export default function CamposProposta({ valor, onChange, contatos = [], contato
       <div>
         <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 8 }}>Condições da proposta</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
-          {numerico("taxa_sem_reposicao_pct", "Taxa sobre o 1º salário — vagas sem reposição", "%")}
+          {numerico("taxa_sem_reposicao_pct", "Taxa sobre o 1º salário — vagas sem reposição", "%", "Deixe em branco ou 0 se não oferecer esta condição (ela não aparece para o cliente). Preencha pelo menos uma das duas taxas.")}
           {numerico("taxa_com_reposicao_pct", "Taxa sobre o 1º salário — vagas com 01 reposição em 30 dias", "%", "Deixe em branco ou 0 se não oferecer reposição (o trecho sai do PDF).")}
           {numerico("prazo_envio_curriculos_dias_uteis", "Envio dos currículos em até", "dias úteis")}
           {numerico("taxa_cancelamento_pct", "Taxa em caso de cancelamento/congelamento", "%", "Deixe em branco ou 0 se não cobrar taxa de cancelamento (a cláusula sai do PDF).")}
           {numerico("prazo_faturamento_dias", "Faturamento com vencimento em até", "dias")}
         </div>
+        {semNenhumaTaxa(valor) && <div role="alert" style={{ fontSize: 12, color: "#B91C1C", marginTop: 8 }}>{MSG_UMA_TAXA}</div>}
       </div>
       <div>
         <div style={{ fontSize: 13, fontWeight: 700, color: "#111827", marginBottom: 4 }}>Cláusulas adicionais (opcional)</div>

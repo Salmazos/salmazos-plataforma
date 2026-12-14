@@ -43,7 +43,12 @@ interface CondicoesForm {
 }
 
 const CAMPOS: { chave: keyof CondicoesForm; rotulo: string; sufixo: string; ajuda?: string }[] = [
-  { chave: "taxa_sem_reposicao_pct", rotulo: "Taxa sobre o 1º salário — vagas sem reposição", sufixo: "%" },
+  {
+    chave: "taxa_sem_reposicao_pct",
+    rotulo: "Taxa sobre o 1º salário — vagas sem reposição",
+    sufixo: "%",
+    ajuda: "Deixe em branco ou 0 se não oferecer esta condição (ela não aparece para o cliente). Preencha pelo menos uma das duas taxas.",
+  },
   {
     chave: "taxa_com_reposicao_pct",
     rotulo: "Taxa sobre o 1º salário — vagas com 01 reposição em 30 dias",
@@ -138,7 +143,7 @@ export default function ModalLinkSolicitacaoVaga({ isOpen, onClose }: Props) {
       prazo_faturamento_dias: numero(condicoes.prazo_faturamento_dias),
     });
     if (!parsed.success) {
-      return { itens: null, mensagens: parsed.error.issues.map((i) => `${ROTULO_ERRO[String(i.path[0])] ?? String(i.path[0])}: ${i.message}`), taxa: null };
+      return { itens: null, mensagens: parsed.error.issues.map((i) => (i.path.length ? `${ROTULO_ERRO[String(i.path[0])] ?? String(i.path[0])}: ${i.message}` : i.message)), taxa: null };
     }
     return { itens: itensDasCondicoes(parsed.data, clausulasPreenchidas), mensagens: [] as string[], taxa: parsed.data.taxa_cancelamento_pct };
   }, [condicoes, clausulasPreenchidas]);

@@ -396,7 +396,7 @@ caso("schema do link: omitido usa PADROES_RS e 15 dias; taxa de cancelamento em 
   assert.strictEqual(semTaxa.condicoes.taxa_cancelamento_pct, 0);
   for (const dias of [7, 15, 30]) assert.ok(solicitacaoLinkCreateSchema.safeParse({ validade_dias: dias }).success);
   for (const dias of [0, 10, 31, "7"]) assert.ok(!solicitacaoLinkCreateSchema.safeParse({ validade_dias: dias }).success, String(dias));
-  assert.ok(!solicitacaoLinkCreateSchema.safeParse({ condicoes: { taxa_sem_reposicao_pct: "" } }).success, "as outras taxas continuam exigindo valor");
+  assert.ok(!solicitacaoLinkCreateSchema.safeParse({ condicoes: { taxa_sem_reposicao_pct: "", taxa_com_reposicao_pct: "" } }).success, "pelo menos uma das duas taxas");
   assert.ok(!solicitacaoLinkCreateSchema.safeParse({ clausulas_adicionais: Array(11).fill("x") }).success);
   assert.ok(!solicitacaoLinkCreateSchema.safeParse({ clausulas_adicionais: ["x".repeat(601)] }).success);
 });
@@ -845,7 +845,7 @@ caso("condicoesParaVaga: snapshot ausente, nulo, de outro tipo ou incompleto dev
 });
 caso("condicoesParaVaga: valores fora de faixa, de outro tipo ou não finitos são recusados por inteiro (nada parcial)", () => {
   const fora: Record<string, unknown>[] = [
-    { taxa_sem_reposicao_pct: 0 }, { taxa_sem_reposicao_pct: -45 }, { taxa_sem_reposicao_pct: 100.01 }, { taxa_sem_reposicao_pct: 101 }, { taxa_sem_reposicao_pct: 4500 },
+    { taxa_sem_reposicao_pct: 0, taxa_com_reposicao_pct: 0 }, { taxa_sem_reposicao_pct: 0, taxa_com_reposicao_pct: undefined }, { taxa_sem_reposicao_pct: 0, taxa_com_reposicao_pct: "55" }, { taxa_sem_reposicao_pct: 0, taxa_com_reposicao_pct: 101 }, { taxa_sem_reposicao_pct: -45 }, { taxa_sem_reposicao_pct: 100.01 }, { taxa_sem_reposicao_pct: 101 }, { taxa_sem_reposicao_pct: 4500 },
     { taxa_sem_reposicao_pct: "45" }, { taxa_sem_reposicao_pct: "45,5" }, { taxa_sem_reposicao_pct: NaN }, { taxa_sem_reposicao_pct: Infinity }, { taxa_sem_reposicao_pct: [45] }, { taxa_sem_reposicao_pct: {} },
     { prazo_faturamento_dias: 0 }, { prazo_faturamento_dias: -1 }, { prazo_faturamento_dias: 1.5 }, { prazo_faturamento_dias: 366 }, { prazo_faturamento_dias: "14" }, { prazo_faturamento_dias: "14 dias" }, { prazo_faturamento_dias: NaN },
     { taxa_cancelamento_pct: -1 }, { taxa_cancelamento_pct: 100.5 }, { taxa_cancelamento_pct: 101 }, { taxa_cancelamento_pct: "25" }, { taxa_cancelamento_pct: NaN }, { taxa_cancelamento_pct: -Infinity }, { taxa_cancelamento_pct: true },
@@ -1295,7 +1295,7 @@ caso("portal: o prazo e o texto não dependem do tipo de serviço (a tela não r
 // ── Taxa "com reposição" opcional (vazio/0 = não oferecemos reposição): o texto de reposição não aparece para o cliente ──
 const TRECHO_REPOSICAO = /reposição dentro dos primeiros 30 dias|Vagas c\/ 01 reposição|Taxa de 55%/;
 const TEXTO_11_SEM_REPOSICAO = "Taxa de 40% sobre 1º salário;";
-caso("link, schema do analista: taxa com reposição em branco ou 0 vira 0; ausente continua 55; sem reposição segue obrigatória", () => {
+caso("link, schema do analista: taxa com reposição em branco ou 0 vira 0; ausente continua 55; as duas em 0 são recusadas", () => {
   for (const vazio of ["", "  ", null, 0, "0"]) {
     const r = solicitacaoLinkCreateSchema.parse({ condicoes: { taxa_com_reposicao_pct: vazio } });
     assert.strictEqual(r.condicoes.taxa_com_reposicao_pct, 0, JSON.stringify(vazio));
@@ -1303,7 +1303,16 @@ caso("link, schema do analista: taxa com reposição em branco ou 0 vira 0; ause
   }
   assert.strictEqual(solicitacaoLinkCreateSchema.parse({}).condicoes.taxa_com_reposicao_pct, 55);
   assert.ok(!solicitacaoLinkCreateSchema.safeParse({ condicoes: { taxa_com_reposicao_pct: 101 } }).success);
-  assert.ok(!solicitacaoLinkCreateSchema.safeParse({ condicoes: { taxa_sem_reposicao_pct: 0 } }).success);
+  assert.strictEqual(solicitacaoLinkCreateSchema.parse({ condicoes: { taxa_sem_reposicao_pct: 0 } }).condicoes.taxa_sem_reposicao_pct, 0);
+  assert.ok(!solicitacaoLinkCreateSchema.safeParse({ condicoes: { taxa_sem_reposicao_pct: 0, taxa_com_reposicao_pct: 0 } }).success);
+});
+caso("link só com reposição e condicoesParaVaga: sem=0 usa a com; sem>0 usa a sem; as duas 0 => nulo", () => {
+  const so = { ...PADROES_RS, taxa_sem_reposicao_pct: 0 };
+  const s = montarSnapshotCondicoes({ id: "LC", condicoes: so, clausulas_adicionais: [] });
+  assert.equal(s.itens[0].texto, "Taxa de 55% sobre 1º salário – Vagas c/ 01 reposição dentro dos primeiros 30 dias;");
+  assert.equal(condicoesParaVaga(s).fee_rs_percentual, 55);
+  assert.equal(condicoesParaVaga(snap({ ...COND_PADRAO, taxa_com_reposicao_pct: 60 })).fee_rs_percentual, 45);
+  assert.equal(condicoesParaVaga(snap({ ...COND_PADRAO, taxa_sem_reposicao_pct: 0, taxa_com_reposicao_pct: 0 })).fee_rs_percentual, null);
 });
 caso("link, texto que o cliente vê: com reposição 0 sai só o trecho da 1.1 e a numeração (inclusive das adicionais) não muda; com 55 é igual a hoje", () => {
   const com = itensDasCondicoes(PADROES_RS, ["Extra A"]);

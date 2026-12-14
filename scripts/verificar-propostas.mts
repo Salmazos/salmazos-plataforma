@@ -14,7 +14,7 @@ import {
 import {
   condicoesRsSchema, conteudoRsSchema, PADROES_RS, validarConteudo, itensRs, quantidadeItensFixosRs, montarSnapshot, snapshotPropostaSchema,
   MENSAGEM_MODELO_INDISPONIVEL, TEMPLATE_VERSAO_ATUAL, TEXTO_INTRODUTORIO_PADRAO_RS, FRASE_EFEITO_RS, ASSINATURA_RS, itensAdicionais,
-  MAX_CLAUSULAS_ADICIONAIS, MAX_CLAUSULA_ADICIONAL, MAX_TEXTO_INTRODUTORIO, oferecaReposicao,
+  MAX_CLAUSULAS_ADICIONAIS, MAX_CLAUSULA_ADICIONAL, MAX_TEXTO_INTRODUTORIO, oferecaReposicao, oferecaSemReposicao, MSG_UMA_TAXA,
 } from "@/lib/propostaModelos";
 import { textoDesenhavel, caracteresOmitidos, paragrafosDesenhaveis } from "@/lib/propostaTexto";
 import { execFileSync } from "node:child_process";
@@ -160,14 +160,12 @@ await caso("R&S: padrões 45 / 55 / 8 / 25 / 14", () => {
   assert.deepEqual(conteudoRsSchema.parse({ condicoes: { taxa_sem_reposicao_pct: 40 } }).condicoes, { ...PADROES_RS, taxa_sem_reposicao_pct: 40 });
 });
 const CAMPOS_PCT = ["taxa_sem_reposicao_pct", "taxa_com_reposicao_pct", "taxa_cancelamento_pct"];
-// Cancelamento e "com reposição" podem ficar sem cobrança (vazio/0 viram 0); só a taxa sem reposição exige percentual > 0.
-const CAMPOS_PCT_OPCIONAIS = ["taxa_com_reposicao_pct", "taxa_cancelamento_pct"];
-const CAMPOS_PCT_OBRIGATORIOS = CAMPOS_PCT.filter((c) => !CAMPOS_PCT_OPCIONAIS.includes(c));
+// As três taxas aceitam vazio/0 (viram 0); entre "sem" e "com reposição" pelo menos uma precisa ser > 0.
 const CAMPOS_DIAS = ["prazo_envio_curriculos_dias_uteis", "prazo_faturamento_dias"];
-await caso("R&S: taxa sem reposição > 0 e <= 100 (bordas aceitas; 0, 0%, fora da faixa e texto recusados)", () => {
-  for (const campo of CAMPOS_PCT_OBRIGATORIOS) {
+await caso("R&S: as três taxas aceitam 0,01 a 100; negativo, acima de 100 e texto são recusados", () => {
+  for (const campo of CAMPOS_PCT) {
     for (const ok of [0.01, 100, 37.5, "45", " 45 "]) assert.ok(condicoesRsSchema.safeParse({ [campo]: ok }).success, `${campo}=${JSON.stringify(ok)}`);
-    for (const ruim of [0, "0", -1, 100.01, 101, "abc", true, [], {}]) assert.ok(!condicoesRsSchema.safeParse({ [campo]: ruim }).success, `${campo}=${JSON.stringify(ruim)}`);
+    for (const ruim of [-1, 100.01, 101, "abc", true, [], {}]) assert.ok(!condicoesRsSchema.safeParse({ [campo]: ruim }).success, `${campo}=${JSON.stringify(ruim)}`);
   }
 });
 await caso("R&S: prazos inteiros positivos (0, negativo, fracionado, acima de 365 e texto recusados)", () => {
@@ -176,12 +174,12 @@ await caso("R&S: prazos inteiros positivos (0, negativo, fracionado, acima de 36
     for (const ruim of [0, "0", -3, 2.5, 366, "x"]) assert.ok(!condicoesRsSchema.safeParse({ [campo]: ruim }).success, `${campo}=${JSON.stringify(ruim)}`);
   }
 });
-await caso("R&S: campo apagado ('', só espaços, null) é ERRO na taxa sem reposição e nos prazos, nunca 0 nem o padrão silencioso", () => {
-  for (const campo of [...CAMPOS_PCT_OBRIGATORIOS, ...CAMPOS_DIAS]) {
+await caso("R&S: campo apagado ('', só espaços, null) é ERRO nos prazos, nunca 0 nem o padrão silencioso", () => {
+  for (const campo of CAMPOS_DIAS) {
     for (const vazio of ["", "  ", "\t\n", null]) {
       const r = condicoesRsSchema.safeParse({ [campo]: vazio });
       assert.ok(!r.success, `${campo}=${JSON.stringify(vazio)} deveria falhar`);
-      assert.ok(r.error.issues.some((i) => i.path[0] === campo && /^Informe o (percentual|prazo em dias)\.$/.test(i.message)), `${campo}: ${r.error.issues[0].message}`);
+      assert.ok(r.error.issues.some((i) => i.path[0] === campo && /^Informe o prazo em dias\.$/.test(i.message)), `${campo}: ${r.error.issues[0].message}`);
     }
   }
 });
@@ -193,12 +191,28 @@ await caso("R&S: campo ausente (undefined) usa o padrão; objeto vazio e condico
   assert.deepEqual(condicoesRsSchema.parse({}), PADROES_RS);
   assert.deepEqual(conteudoRsSchema.parse({}).condicoes, PADROES_RS);
 });
-await caso("R&S: taxa SEM reposição apagada falha com mensagem legível (não vira 0%); taxa COM reposição 0 agora é válida", () => {
-  const r = validarConteudo("RS", { condicoes: { taxa_sem_reposicao_pct: "" } });
-  assert.ok(!r.ok && r.error.includes("condicoes.taxa_sem_reposicao_pct: Informe o percentual."), JSON.stringify(r));
-  assert.ok(!validarConteudo("RS", { condicoes: { taxa_sem_reposicao_pct: 0 } }).ok, "sem reposição continua obrigatória (> 0)");
-  const ok = validarConteudo("RS", { condicoes: { taxa_com_reposicao_pct: 0 } });
-  assert.ok(ok.ok && ok.data.condicoes.taxa_com_reposicao_pct === 0, JSON.stringify(ok));
+const VAZIOS_PCT = ["", "  ", "\t\n", null, 0, "0", " 0 "];
+await caso("taxa SEM reposição: vazio, null, só espaços, 0 e \"0\" viram o número 0 e são aceitos quando há a taxa com reposição", () => {
+  for (const vazio of VAZIOS_PCT) {
+    const r = condicoesRsSchema.safeParse({ taxa_sem_reposicao_pct: vazio });
+    assert.ok(r.success, `taxa=${JSON.stringify(vazio)}`);
+    assert.strictEqual(r.data.taxa_sem_reposicao_pct, 0, JSON.stringify(vazio));
+    assert.equal(r.data.taxa_com_reposicao_pct, 55, "a outra taxa não é afetada");
+  }
+  const e = condicoesRsSchema.safeParse({ taxa_sem_reposicao_pct: 101 });
+  assert.ok(!e.success && e.error.issues[0].message === "Use um percentual de 0 a 100. Deixe em branco ou 0 se não oferecer esta condição.");
+  assert.equal(condicoesRsSchema.parse({}).taxa_sem_reposicao_pct, 45, "campo ausente (proposta/link novo) continua com o padrão 45");
+  assert.equal(oferecaSemReposicao(0), false); assert.equal(oferecaSemReposicao(0.01), true);
+});
+await caso("as duas, só sem, só com e nenhuma: só 'nenhuma' bloqueia, com a mensagem de pelo menos uma taxa", () => {
+  for (const [sem, com] of [[45, 55], [45, 0], [45, ""], [0, 55], ["", 55], [null, 0.01]]) {
+    assert.ok(validarConteudo("RS", { condicoes: { taxa_sem_reposicao_pct: sem, taxa_com_reposicao_pct: com } }).ok, JSON.stringify([sem, com]));
+  }
+  for (const sem of VAZIOS_PCT) for (const com of VAZIOS_PCT) {
+    const r = validarConteudo("RS", { condicoes: { taxa_sem_reposicao_pct: sem, taxa_com_reposicao_pct: com } });
+    assert.ok(!r.ok && r.error === `condicoes: ${MSG_UMA_TAXA}`, `${JSON.stringify([sem, com])}: ${JSON.stringify(r)}`);
+  }
+  assert.equal(MSG_UMA_TAXA, "Informe pelo menos uma taxa: sem reposição ou com reposição.");
 });
 await caso("taxa COM reposição: vazio, null, só espaços, 0 e \"0\" viram o número 0 e são aceitos; 0,01 a 100 aceitos; fora da faixa e texto recusados com a mensagem da reposição", () => {
   for (const sem of ["", "  ", "\t\n", null, 0, "0", " 0 "]) {
@@ -253,7 +267,7 @@ await caso("validarConteudo RS: aceita CNPJ/endereço opcionais e devolve erro l
   const ruim = validarConteudo("RS", { condicoes: { taxa_cancelamento_pct: 150 } });
   assert.ok(!ruim.ok && ruim.error.includes("condicoes.taxa_cancelamento_pct: Use um percentual de 0 a 100. Deixe em branco ou 0 para não cobrar."));
   const ruimReposicao = validarConteudo("RS", { condicoes: { taxa_sem_reposicao_pct: 150 } });
-  assert.ok(!ruimReposicao.ok && ruimReposicao.error.includes("condicoes.taxa_sem_reposicao_pct: Use um percentual maior que 0 e até 100."));
+  assert.ok(!ruimReposicao.ok && ruimReposicao.error.includes("condicoes.taxa_sem_reposicao_pct: Use um percentual de 0 a 100. Deixe em branco ou 0 se não oferecer esta condição."));
 });
 
 // ── Texto fixo ───────────────────────────────────────────────────────────────
@@ -316,6 +330,18 @@ await caso("texto R&S: sem reposição a numeração NÃO muda (1.1 a 1.7; 1.1 a
   assert.deepEqual(itensAdicionais(["A", "B"], quantidadeItensFixosRs(25) + 1).map((i) => i.numero), ["1.8", "1.9"]);
   assert.deepEqual(itensAdicionais(["A"], quantidadeItensFixosRs(0) + 1).map((i) => i.numero), ["1.7"]);
   assert.equal(quantidadeItensFixosRs(25), 7, "a quantidade de itens não depende da reposição");
+});
+await caso("texto R&S: a 1.1 nos três casos (as duas, só sem, só com) e a numeração das demais não muda", () => {
+  const com55 = "Taxa de 55% sobre 1º salário – Vagas c/ 01 reposição dentro dos primeiros 30 dias;";
+  const as2 = itensRs(PADROES_RS);
+  const soCom = itensRs({ ...PADROES_RS, taxa_sem_reposicao_pct: 0 });
+  const soSem = itensRs({ ...PADROES_RS, taxa_com_reposicao_pct: 0 });
+  assert.equal(as2[0].texto, TEXTO_11_COM);
+  assert.equal(soSem[0].texto, TEXTO_11_SEM);
+  assert.equal(soCom[0].texto, com55);
+  assert.ok(!/Vagas sem reposição|45%|Taxa de 0%/.test(soCom[0].texto), "nada da condição zerada");
+  assert.deepEqual(soCom.slice(1), as2.slice(1));
+  assert.deepEqual(soCom.map((i) => i.numero), as2.map((i) => i.numero));
 });
 await caso("texto R&S: percentual fracionado usa vírgula", () => {
   assert.ok(itensRs({ ...PADROES_RS, taxa_sem_reposicao_pct: 37.5 })[0].texto.startsWith("Taxa de 37,5% sobre"));
@@ -531,6 +557,12 @@ await caso("PDF: com taxa com reposição 0 o trecho não aparece e a 1.1 sai s�
   assert.ok(com.includes("Taxa de 55% sobre 1º salário – Vagas c/ 01 reposição dentro dos primeiros 30 dias;"));
   const vazio = normal(textoPdfPorPagina(await gerarV2(snapV2({ condicoes: { taxa_com_reposicao_pct: "" } }))).join(" "));
   assert.ok(!/reposição dentro dos primeiros 30 dias|Vagas sem reposição/.test(vazio), "campo apagado também tira o trecho");
+});
+await caso("PDF: com taxa sem reposição 0 a 1.1 sai só com a taxa com reposição (e o rótulo dela)", async () => {
+  if (!TEM_PDFTOTEXT) return;
+  const t = textoPdfPorPagina(await gerarV2(snapV2({ condicoes: { taxa_sem_reposicao_pct: 0 } }))).join(" ").replace(/\s+/g, " ");
+  assert.ok(t.includes("1.1 Taxa de 55% sobre 1º salário – Vagas c/ 01 reposição dentro dos primeiros 30 dias; 1.2 Os currículos"), t.slice(0, 300));
+  assert.ok(!/Vagas sem reposição|Taxa de 45%|Taxa de 0%/.test(t));
 });
 await caso("snapshots já emitidos não mudam: snapshot antigo com 55 (e o parse do schema do snapshot) mantém o texto de hoje; snapshot novo com 0 passa no schema", () => {
   const antigo = snapV2({ condicoes: { taxa_com_reposicao_pct: 55 } });
@@ -1018,11 +1050,11 @@ await caso("criar: MOT e TS sem o conteúdo da modalidade → 400 (validação);
   assert.equal(db.tabelas.proposta_contador_unico[0].ultimo, 52);
   assert.equal(db.tabelas.proposta_contadores[0].ultimo, 52, "o contador legado nunca é tocado");
 });
-await caso("criar: percentual apagado → 400 'Informe o percentual.' (nada é criado)", async () => {
+await caso("criar: as duas taxas apagadas → 400 'Informe pelo menos uma taxa' (nada é criado)", async () => {
   const db = novoDb();
-  const r = await criar(db, { conteudo: { condicoes: { taxa_sem_reposicao_pct: "" } } });
+  const r = await criar(db, { conteudo: { condicoes: { taxa_sem_reposicao_pct: "", taxa_com_reposicao_pct: 0 } } });
   assert.equal(r.status, 400);
-  assert.ok(r.body.error.includes("Informe o percentual."), r.body.error);
+  assert.ok(r.body.error.includes(MSG_UMA_TAXA), r.body.error);
   assert.equal(db.tabelas.propostas.length, 0);
 });
 await caso("criar: gestor sem perfil comercial → 403; sem login → 401; empresa de outra unidade → 404; contato de outra empresa → 400", async () => {
@@ -1332,7 +1364,7 @@ await caso("editar rascunho: no lugar (sem revisão), com validação de percent
   assert.equal(proposta(db, id).conteudo.condicoes.taxa_sem_reposicao_pct, 40);
   assert.equal(proposta(db, id).aos_cuidados, "Ana Contato");
   assert.equal(db.tabelas.proposta_revisoes.length, 0);
-  assert.equal((await upd({ updated_at: proposta(db, id).updated_at, conteudo: { condicoes: { taxa_sem_reposicao_pct: "" } } })).status, 400);
+  assert.equal((await upd({ updated_at: proposta(db, id).updated_at, conteudo: { condicoes: { taxa_sem_reposicao_pct: "", taxa_com_reposicao_pct: "" } } })).status, 400);
   assert.equal((await upd({ updated_at: proposta(db, id).updated_at, conteudo: { condicoes: { taxa_cancelamento_pct: "" } } })).status, 200, "taxa de cancelamento em branco é aceita (sem a cláusula)");
   assert.equal(proposta(db, id).conteudo.condicoes.taxa_cancelamento_pct, 0);
   assert.equal((await upd({ updated_at: proposta(db, id).updated_at, contato_id: CT_FORA })).status, 400);

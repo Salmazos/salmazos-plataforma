@@ -33,27 +33,29 @@ function numeroInformado(msgVazio: string, valorSeVazio?: number) {
     return n;
   });
 }
-const pct = (padrao: number) =>
-  numeroInformado("Informe o percentual.").pipe(z.number().gt(0, "Use um percentual maior que 0 e até 100.").max(100, "Use um percentual maior que 0 e até 100.")).default(padrao);
-// Duas taxas podem ficar sem cobrança: cancelamento/congelamento e "com reposição". Em branco ou 0 vira 0 (guardado como número)
-// e o trecho/cláusula sai do PDF (ver itensRs). Os demais percentuais (inclusive a taxa sem reposição) seguem recusando vazio e 0.
+// As três taxas podem ficar sem cobrança: em branco ou 0 vira 0 (guardado como número) e o trecho/cláusula sai do PDF (ver itensRs).
+// Entre "sem reposição" e "com reposição" pelo menos uma precisa ser maior que 0 (ver condicoesRsSchema).
 // O padrão só vale para campo AUSENTE (proposta/link novo); dado já gravado traz o valor e não muda.
 const pctOpcional = (padrao: number, mensagem: string) =>
   numeroInformado("", 0).pipe(z.number().min(0, mensagem).max(100, mensagem)).default(padrao);
 const MSG_TAXA_CANCELAMENTO = "Use um percentual de 0 a 100. Deixe em branco ou 0 para não cobrar.";
 const pctCancelamento = (padrao: number) => pctOpcional(padrao, MSG_TAXA_CANCELAMENTO);
+const MSG_TAXA_SEM_REPOSICAO = "Use um percentual de 0 a 100. Deixe em branco ou 0 se não oferecer esta condição.";
+const pctSemReposicao = (padrao: number) => pctOpcional(padrao, MSG_TAXA_SEM_REPOSICAO);
 const MSG_TAXA_REPOSICAO = "Use um percentual de 0 a 100. Deixe em branco ou 0 se não oferecer reposição.";
 const pctReposicao = (padrao: number) => pctOpcional(padrao, MSG_TAXA_REPOSICAO);
 const diasPositivos = (padrao: number) =>
   numeroInformado("Informe o prazo em dias.").pipe(z.number().int("Use um número inteiro.").positive("Use um número maior que zero.").max(365, "Use no máximo 365 dias.")).default(padrao);
 
+export const MSG_UMA_TAXA = "Informe pelo menos uma taxa: sem reposição ou com reposição.";
+
 export const condicoesRsSchema = z.object({
-  taxa_sem_reposicao_pct: pct(45),
+  taxa_sem_reposicao_pct: pctSemReposicao(45),
   taxa_com_reposicao_pct: pctReposicao(55),
   prazo_envio_curriculos_dias_uteis: diasPositivos(8),
   taxa_cancelamento_pct: pctCancelamento(25),
   prazo_faturamento_dias: diasPositivos(14),
-});
+}).refine((c) => oferecaSemReposicao(c.taxa_sem_reposicao_pct) || oferecaReposicao(c.taxa_com_reposicao_pct), { message: MSG_UMA_TAXA });
 export type CondicoesRs = z.infer<typeof condicoesRsSchema>;
 
 const textoOpcional = (max: number) => z.string().trim().max(max).optional().nullable();
@@ -137,10 +139,19 @@ export interface ItemProposta {
 export function cobraTaxaCancelamento(taxaCancelamentoPct: number): boolean {
   return taxaCancelamentoPct > 0;
 }
-// Sem taxa "com reposição" (0) não se oferece reposição: a cláusula 1.1 passa a ter só a taxa única (sem o rótulo "Vagas sem
-// reposição", que só faz sentido quando existe a outra faixa) e a numeração das demais não muda.
+// Condição com taxa 0 não é oferecida e não aparece para o cliente: a cláusula 1.1 fica só com a outra, sem mudar a numeração.
+// Sozinha, a "sem reposição" sai sem o rótulo (que só faz sentido com as duas faixas); a "com reposição" mantém o dela.
+export function oferecaSemReposicao(taxaSemReposicaoPct: number): boolean {
+  return taxaSemReposicaoPct > 0;
+}
 export function oferecaReposicao(taxaComReposicaoPct: number): boolean {
   return taxaComReposicaoPct > 0;
+}
+function textoTaxas({ taxa_sem_reposicao_pct: sem, taxa_com_reposicao_pct: com }: CondicoesRs): string {
+  const comRotulo = `Taxa de ${formatarPct(com)} sobre 1º salário – Vagas c/ 01 reposição dentro dos primeiros 30 dias;`;
+  if (!oferecaReposicao(com)) return `Taxa de ${formatarPct(sem)} sobre 1º salário;`;
+  if (!oferecaSemReposicao(sem)) return comRotulo;
+  return `Taxa de ${formatarPct(sem)} sobre 1º salário – Vagas sem reposição; ${comRotulo}`;
 }
 export function quantidadeItensFixosRs(taxaCancelamentoPct: number): number {
   return cobraTaxaCancelamento(taxaCancelamentoPct) ? 7 : 6;
@@ -148,9 +159,7 @@ export function quantidadeItensFixosRs(taxaCancelamentoPct: number): number {
 
 export function itensRs(c: CondicoesRs): ItemProposta[] {
   const textos = [
-    oferecaReposicao(c.taxa_com_reposicao_pct)
-      ? `Taxa de ${formatarPct(c.taxa_sem_reposicao_pct)} sobre 1º salário – Vagas sem reposição; Taxa de ${formatarPct(c.taxa_com_reposicao_pct)} sobre 1º salário – Vagas c/ 01 reposição dentro dos primeiros 30 dias;`
-      : `Taxa de ${formatarPct(c.taxa_sem_reposicao_pct)} sobre 1º salário;`,
+    textoTaxas(c),
     `Os currículos serão enviados em até ${c.prazo_envio_curriculos_dias_uteis} dias úteis;`,
     ...(cobraTaxaCancelamento(c.taxa_cancelamento_pct)
       ? [`Caso o processo seletivo tenha sido feito com eficiência, currículos enviados, e o mesmo seja cancelado ou congelado, será cobrada uma taxa de ${formatarPct(c.taxa_cancelamento_pct)} sobre o 1º salário da vaga em questão;`]
