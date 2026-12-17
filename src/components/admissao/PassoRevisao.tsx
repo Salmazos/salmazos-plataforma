@@ -20,6 +20,9 @@ interface Props {
   possuiDependentes: boolean;
   lgpdAceite: boolean;
   setLgpdAceite: (v: boolean) => void;
+  exigeConferencia?: boolean;
+  conferiDados?: boolean;
+  setConferiDados?: (v: boolean) => void;
   onEnviar: () => void;
   enviando: boolean;
 }
@@ -64,11 +67,13 @@ function Linha({ label, value }: { label: string; value: string }) {
 
 const SIM_NAO_LABEL: Record<string, string> = { sim: "Sim", nao: "Não" };
 
-export default function PassoRevisao({ form, dependentes, documentos, valeTransporte, situacaoTrabalhista, sexo, isMotorista, possuiDependentes, lgpdAceite, setLgpdAceite, onEnviar, enviando }: Props) {
+export default function PassoRevisao({ form, dependentes, documentos, valeTransporte, situacaoTrabalhista, sexo, isMotorista, possuiDependentes, lgpdAceite, setLgpdAceite, exigeConferencia = false, conferiDados = false, setConferiDados, onEnviar, enviando }: Props) {
   const visiveis = documentos.filter((d) => docVisivel(d, sexo, isMotorista, possuiDependentes));
   // Mesma função usada na validação do Passo 8 e em calcularPassoInicial (AdmissaoFormClient.tsx)
   // — única fonte de verdade sobre obrigatoriedade, nunca lê d.obrigatorio diretamente aqui.
   const pendentesObrigatorios = documentosObrigatoriosFaltando(documentos, sexo, isMotorista, possuiDependentes);
+  const faltaConferir = exigeConferencia && !conferiDados;
+  const bloqueado = !lgpdAceite || faltaConferir || enviando || pendentesObrigatorios.length > 0;
 
   const estadoCivilLabel = ESTADO_CIVIL_OPTIONS.find((o) => o.value === form.estado_civil)?.label ?? form.estado_civil;
   const grauInstrucaoLabel = GRAU_INSTRUCAO_OPTIONS.find((o) => o.value === form.grau_instrucao)?.label ?? form.grau_instrucao;
@@ -156,11 +161,26 @@ export default function PassoRevisao({ form, dependentes, documentos, valeTransp
             <div key={doc.id} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", borderBottom: "1px solid #F3F4F6", fontSize: 13 }}>
               <span style={{ color: "#374151" }}>{def?.labelCandidato ?? def?.label ?? doc.tipo_documento}</span>
               {/* Verso opcional não enviado não é pendência: nunca bloqueia o envio. */}
-              <span>{enviado ? "✅ Enviado" : def?.versoOpcional ? "Opcional — não enviado" : "⚠️ Pendente"}</span>
+              <span>{doc.copiado_de_admissao_id && <span style={{ color: "#92400E", fontSize: 11, fontWeight: 700, marginRight: 6 }}>↻ admissão anterior</span>}{enviado ? "✅ Enviado" : def?.versoOpcional ? "Opcional — não enviado" : "⚠️ Pendente"}</span>
             </div>
           );
         })}
       </Secao>
+
+      {exigeConferencia && (
+        <div style={{ ...cardStyle, marginBottom: 12, border: "2px solid #FCD34D" }}>
+          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
+            <input
+              type="checkbox" checked={conferiDados} data-conferi-dados
+              onChange={(e) => setConferiDados?.(e.target.checked)}
+              style={{ width: 22, height: 22, marginTop: 2, flexShrink: 0 }}
+            />
+            <span style={{ fontSize: 13, color: "#374151", lineHeight: 1.5 }}>
+              <strong>Conferi meus dados</strong> e os documentos que vieram da admissão anterior: estão corretos e atualizados.
+            </span>
+          </label>
+        </div>
+      )}
 
       <div style={{ ...cardStyle, marginBottom: 16 }}>
         <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
@@ -187,14 +207,19 @@ export default function PassoRevisao({ form, dependentes, documentos, valeTransp
 
       <button
         onClick={onEnviar}
-        disabled={!lgpdAceite || enviando || pendentesObrigatorios.length > 0}
-        style={{ ...botaoPrimarioStyle, opacity: !lgpdAceite || enviando || pendentesObrigatorios.length > 0 ? 0.5 : 1, cursor: !lgpdAceite || enviando || pendentesObrigatorios.length > 0 ? "not-allowed" : "pointer" }}
+        disabled={bloqueado}
+        style={{ ...botaoPrimarioStyle, opacity: bloqueado ? 0.5 : 1, cursor: bloqueado ? "not-allowed" : "pointer" }}
       >
         {enviando ? "Enviando..." : "Enviar para análise"}
       </button>
       {pendentesObrigatorios.length > 0 && (
         <p style={{ fontSize: 12, color: "#DC2626", marginTop: 6 }}>
           ⚠️ Envie todos os documentos obrigatórios antes de enviar para análise.
+        </p>
+      )}
+      {faltaConferir && (
+        <p style={{ fontSize: 12, color: "#DC2626", marginTop: 6 }}>
+          ⚠️ Marque "Conferi meus dados" para enviar.
         </p>
       )}
       {!lgpdAceite && (

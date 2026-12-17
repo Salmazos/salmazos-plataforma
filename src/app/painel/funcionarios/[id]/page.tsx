@@ -2,6 +2,7 @@ import { redirect, notFound } from "next/navigation";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import FuncionarioDetalheClient from "@/components/FuncionarioDetalheClient";
 import { podeAcessarFuncionarios } from "@/lib/funcionariosAuth";
+import { podeAcessarAdmissoes } from "@/lib/admissaoAuth";
 import { PAPEIS_FULL_ACCESS } from "@/lib/fullAccessAuth";
 import { contextoRH } from "@/lib/rhUnidadeAuth";
 import SemAcessoPainel from "@/components/SemAcessoPainel";
@@ -42,7 +43,7 @@ export default async function FuncionarioDetalhePage({ params }: Params) {
   const ctxRH = await contextoRH(user);
   if (!ctxRH) return <SemAcessoPainel />;
   if (!podeVerUnidade(ctxRH, funcionario.unidade_id)) notFound();
-  let clientesQuery = svc.from("clientes").select("id, nome").eq("ativo", true).order("nome");
+  let clientesQuery = svc.from("clientes").select("id, nome, entidade_contratante").eq("ativo", true).order("nome");
   if (!ctxRH.todasUnidades) clientesQuery = clientesQuery.eq("unidade_id", ctxRH.unidadeId);
 
   const [{ data: asos }, { data: contratos }, { data: clientes }, { data: rescisaoDoFuncionario }] = await Promise.all([
@@ -108,6 +109,7 @@ export default async function FuncionarioDetalhePage({ params }: Params) {
       contratosIniciais={contratosComNome}
       clientes={clientes ?? []}
       podeExcluirDocumento={podeExcluirDocumento}
+      podeReadmitir={await podeAcessarAdmissoes(user)}
       diasTeste={diasTeste}
       // Funcionário ainda 'ativo' com rescisão = rescisão programada (data futura, ou data chegada e cron pendente).
       desligamentoProgramadoEm={funcionario.status === "ativo" ? rescisaoDoFuncionario?.[0]?.data_desligamento ?? null : null}

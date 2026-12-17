@@ -32,6 +32,9 @@ export async function criarAdmissaoSemEnvio(
     dados: DadosCriacaoAdmissao;
     unidadeId: string;
     usuario: { id: string; nome: string | null };
+    // Só a Readmissão manda estes dois. Ausentes = o insert não cita as colunas.
+    turno?: string;
+    readmissaoDeAdmissaoId?: string;
   }
 ): Promise<ResultadoCriacaoAdmissao> {
   const { candidato_id, vaga_id, modalidade, funcao, salario, tipo_salario, horario_trabalho, data_admissao, entidade_contratante, adicionais, autorizacao_sindical, admissao_qtd_dias_teste } = o.dados;
@@ -53,6 +56,8 @@ export async function criarAdmissaoSemEnvio(
       entidade_contratante,
       criado_por: o.usuario.id,
       token_expira_em: tokenExpiraEm,
+      ...(o.turno ? { turno: o.turno } : {}),
+      ...(o.readmissaoDeAdmissaoId ? { readmissao_de_admissao_id: o.readmissaoDeAdmissaoId } : {}),
     })
     .select()
     .single();

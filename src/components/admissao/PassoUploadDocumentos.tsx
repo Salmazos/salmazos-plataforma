@@ -21,6 +21,7 @@ interface Props {
   isMotorista: boolean;
   possuiDependentes: boolean;
   errosVisiveis: Set<string>;
+  readmissao?: boolean;
 }
 
 const TAMANHO_MAX = 10 * 1024 * 1024; // 10MB
@@ -113,7 +114,16 @@ const notaVersoOpcionalStyle: React.CSSProperties = {
   borderRadius: 8, padding: "8px 10px", lineHeight: 1.5, margin: "0 0 8px",
 };
 
-function DocumentoCard({ doc, token, onAtualizado, faltando }: { doc: DocumentoToken; token: string; onAtualizado: (doc: DocumentoToken) => void; faltando: boolean }) {
+// Selo dos arquivos reaproveitados numa readmissão.
+function SeloAnterior() {
+  return (
+    <span data-selo-anterior style={{ display: "inline-block", fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#FEF3C7", color: "#92400E", marginBottom: 8 }}>
+      ↻ Veio da admissão anterior — confira
+    </span>
+  );
+}
+
+function DocumentoCard({ doc, token, onAtualizado, faltando, readmissao }: { doc: DocumentoToken; token: string; onAtualizado: (doc: DocumentoToken) => void; faltando: boolean; readmissao: boolean }) {
   const def = DOCUMENTOS_ADMISSAO.find((d) => d.tipo_documento === doc.tipo_documento);
   const nota = NOTAS_DOCUMENTO[doc.tipo_documento];
   const inputRef = useRef<HTMLInputElement>(null);
@@ -201,6 +211,8 @@ function DocumentoCard({ doc, token, onAtualizado, faltando }: { doc: DocumentoT
         </span>
       </div>
 
+      {doc.copiado_de_admissao_id && <SeloAnterior />}
+
       {ofereceHandoffQr ? (
         <>
           <OrientacaoFoto3x4 style={{ marginBottom: 4 }} />
@@ -232,8 +244,8 @@ function DocumentoCard({ doc, token, onAtualizado, faltando }: { doc: DocumentoT
           <QRCodeSVG value={urlAdmissao} size={200} style={{ flexShrink: 0 }} />
           <p style={{ fontSize: 12, color: "#374151", lineHeight: 1.5, margin: 0, flex: 1, minWidth: 160 }}>
             📱 Escaneie este código com a câmera do seu celular para tirar a foto com a
-            qualidade certa. Seu progresso já está salvo — ao abrir no celular, você
-            continuará direto nesta etapa.
+            qualidade certa. Seu progresso já está salvo — ao abrir no celular,{" "}
+            {readmissao ? "confira os passos com \"Próximo\" até chegar de novo nesta etapa." : "você continuará direto nesta etapa."}
           </p>
         </div>
       )}
@@ -384,6 +396,7 @@ function ArquivoEnviadoLinha({ doc, index, token, onAtualizado, enquadramento, t
           />
         )}
       </div>
+      {doc.copiado_de_admissao_id && <div style={{ marginTop: 4 }}><SeloAnterior /></div>}
       {rejeitado && (
         <p style={{ fontSize: 12, color: "#991B1B", margin: "4px 0 0" }}>
           ⚠️ Reenvio necessário{doc.motivo_rejeicao ? ` — ${doc.motivo_rejeicao}` : ""}
@@ -572,7 +585,7 @@ function DocumentoMultiCard({
   );
 }
 
-export default function PassoUploadDocumentos({ token, documentos, setDocumentos, sexo, isMotorista, possuiDependentes, errosVisiveis }: Props) {
+export default function PassoUploadDocumentos({ token, documentos, setDocumentos, sexo, isMotorista, possuiDependentes, errosVisiveis, readmissao = false }: Props) {
   // apenasPainel é exclusivo do upload manual pela equipe — nunca aparece aqui, mesmo
   // defensivamente (a linha em admissao_documentos nem chega a existir pra um tipo assim,
   // já que o seed automático da criação também o exclui). Hoje nenhum tipo usa isso.
@@ -618,7 +631,7 @@ export default function PassoUploadDocumentos({ token, documentos, setDocumentos
           }
           const doc = rows[0];
           if (!doc) return null;
-          return <DocumentoCard key={doc.id} doc={doc} token={token} onAtualizado={handleAtualizado} faltando={faltando} />;
+          return <DocumentoCard key={doc.id} doc={doc} token={token} onAtualizado={handleAtualizado} faltando={faltando} readmissao={readmissao} />;
         })}
       </div>
     </div>

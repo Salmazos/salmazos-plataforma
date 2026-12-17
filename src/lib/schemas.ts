@@ -587,6 +587,20 @@ export const admissaoRapidaSchema = z.object({
   confirmar_duplicata: z.boolean().optional(),
 });
 
+// Readmissão de desligado — ver POST /api/funcionarios/[id]/readmitir. A modalidade sai do tipo de serviço.
+export const readmissaoSchema = z.object({
+  cliente_id: z.string().uuid("Selecione o cliente novo."),
+  tipo_servico: z.enum(["mao_obra_temporaria", "terceirizacao"]),
+  funcao: z.string().trim().min(2, "Informe a função."),
+  salario: coerceNumber.refine((v) => v > 0, "Salário deve ser maior que zero"),
+  tipo_salario: z.enum(["mensal", "hora"]).default("mensal"),
+  horario_trabalho: z.string().trim().min(1, "Horário de trabalho é obrigatório"),
+  turno: z.enum(TURNOS_FUNCIONARIO, { message: "Selecione o turno." }),
+  data_admissao: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data de admissão é obrigatória"),
+  entidade_contratante: z.string().min(1, "Entidade contratante é obrigatória"),
+  enviar_link: z.boolean().default(true),
+});
+
 // Edição pelo analista da vaga vinculada + campos que dependem dela (função/salário/
 // horário/entidade contratante) — pra corrigir admissões cujo candidato foi reencaminhado
 // pra outra vaga/cliente depois de criada. Todos opcionais (edição parcial); a UI sempre
@@ -745,6 +759,8 @@ export const admissaoTokenUpdateSchema = z.object({
   vale_transporte: admissaoValeTransporteSchema.partial().optional(),
   submit: z.boolean().optional(),
   lgpd_aceite: z.boolean().optional(),
+  // "Conferi meus dados": obrigatório só no envio de readmissão (checado na rota, que sabe se é uma).
+  conferencia_dados: z.boolean().optional(),
 }).refine((d) => !d.submit || d.lgpd_aceite === true, {
   message: "Consentimento LGPD é obrigatório para enviar a admissão.",
   path: ["lgpd_aceite"],

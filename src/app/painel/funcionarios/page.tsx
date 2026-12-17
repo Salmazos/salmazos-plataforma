@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import FuncionariosPageClient from "@/components/FuncionariosPageClient";
 import { podeAcessarFuncionarios } from "@/lib/funcionariosAuth";
+import { podeAcessarAdmissoes } from "@/lib/admissaoAuth";
 import { contextoRH } from "@/lib/rhUnidadeAuth";
 import SemAcessoPainel from "@/components/SemAcessoPainel";
 import { resolverFotosFuncionarios } from "@/lib/funcionarioFoto";
@@ -24,7 +25,7 @@ export default async function FuncionariosPage() {
 
   const svc = createServiceClient();
   let funcionariosQuery = svc.from("funcionarios").select("*, clientes(nome)").order("criado_em", { ascending: false });
-  let clientesQuery = svc.from("clientes").select("id, nome").eq("ativo", true).order("nome");
+  let clientesQuery = svc.from("clientes").select("id, nome, entidade_contratante").eq("ativo", true).order("nome");
   if (unidadeRH) {
     funcionariosQuery = funcionariosQuery.eq("unidade_id", unidadeRH);
     clientesQuery = clientesQuery.eq("unidade_id", unidadeRH);
@@ -88,6 +89,7 @@ export default async function FuncionariosPage() {
       funcionariosIniciais={funcionariosComAso}
       clientes={clientes ?? []}
       clientesFiltro={clientesComFuncionario}
+      podeReadmitir={await podeAcessarAdmissoes(user)}
     />
   );
 }

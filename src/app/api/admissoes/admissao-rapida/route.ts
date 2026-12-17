@@ -4,10 +4,9 @@ import { checarPapelAdmissoes } from "@/lib/admissaoAuth";
 import { contextoRH } from "@/lib/rhUnidadeAuth";
 import { podeVerUnidade } from "@/lib/unidadeAuth";
 import { parseBody, admissaoRapidaSchema } from "@/lib/schemas";
-import { generateUniqueSlug } from "@/lib/slug";
 import { registrarAuditoria, resolverNomeUsuario } from "@/lib/audit";
 import { registrarHistorico } from "@/lib/registrarHistorico";
-import { sincronizarEncaminhamentoComEtapa } from "@/lib/sincronizarEncaminhamento";
+import { criarVagaCasada, efetivarVagaCasada } from "@/lib/vagaCasada";
 import { defaultsCandidatoNovo } from "@/lib/candidatoDefaults";
 
 // "Vaga casada": o cliente já traz o candidato pronto pra registro, sem processo seletivo
@@ -15,10 +14,6 @@ import { defaultsCandidatoNovo } from "@/lib/candidatoDefaults";
 // não reaproveita POST /api/vagas (dispara e-mail/sino de "nova vaga criada" pra toda a
 // equipe, errado aqui: não é uma vaga real em aberto) nem PATCH .../finalizar (dispara
 // fluxo de fee/garantia R&S e outros efeitos colaterais pensados pro funil normal).
-function statusAlocacao(tipoServico: "mao_obra_temporaria" | "terceirizacao"): string {
-  return tipoServico === "mao_obra_temporaria" ? "alocado_mot" : "alocado_terceirizacao";
-}
-
 export async function POST(request: NextRequest) {
   try {
     const authClient = await createClient();
@@ -143,93 +138,39 @@ export async function POST(request: NextRequest) {
     }
 
     const responsavel = await resolverNomeUsuario(user.id, user.email ?? null, supabase);
-    const slug = await generateUniqueSlug(funcao.trim(), supabase);
-    const agoraISO = new Date().toISOString();
-    const hojeISO = agoraISO.split("T")[0];
-
-    // Nasce e já morre "fechada": não é uma vaga real em processo, já veio preenchida pelo
-    // cliente. visivel_publicamente=false é redundante com status='fechada' (ambos já
-    // escondem do site, ver vagas/page.tsx e vagas/[slug]/page.tsx), mantido pra nunca
-    // depender de só um dos dois filtros.
-    const { data: vaga, error: vagaError } = await supabase
-      .from("vagas")
-      .insert({
-        titulo: funcao.trim(),
-        slug,
-        cliente_id: cliente.id,
-        tipo_servico,
-        num_posicoes: 1,
-        num_posicoes_abertas: 0,
-        status: "fechada",
-        visivel_publicamente: false,
-        responsavel: responsavel ?? (user.email ?? "Admissão Rápida"),
-        confidencial: false,
-        taxa_cancelamento: false,
-        observacoes: `Vaga casada — criada via Admissão Rápida para registrar ${candidatoNomeFinal}, indicado diretamente pelo cliente ${cliente.nome}.`,
-        data_abertura: agoraISO,
-        data_fechamento: agoraISO,
-        // Vaga fica na unidade do cliente, como toda vaga com cliente (ver POST /api/vagas).
-        unidade_id: cliente.unidade_id,
-      })
-      .select("id, titulo, tipo_servico, cliente_id")
-      .single();
-    if (vagaError) {
-      console.error("[POST /api/admissoes/admissao-rapida] Erro ao criar vaga:", vagaError);
-      return NextResponse.json({ error: vagaError.message }, { status: 400 });
-    }
-
-    registrarAuditoria({
-      usuario_id: user.id,
-      acao: "vaga_criada",
-      entidade: "vagas",
-      entidade_id: vaga.id,
-      detalhes: { titulo: vaga.titulo, tipo_servico: vaga.tipo_servico, status: "fechada", origem: "admissao_rapida" },
+    const criada = await criarVagaCasada(supabase, {
+      cliente,
+      tipoServico: tipo_servico,
+      funcao,
+      candidatoId,
+      responsavel,
+      responsavelVaga: responsavel ?? (user.email ?? "Admissão Rápida"),
+      observacoes: `Vaga casada — criada via Admissão Rápida para registrar ${candidatoNomeFinal}, indicado diretamente pelo cliente ${cliente.nome}.`,
+      origem: "admissao_rapida",
+      userId: user.id,
     });
-
-    const { data: cv, error: cvError } = await supabase
-      .from("candidatos_vagas")
-      .insert({
-        vaga_id: vaga.id,
-        candidato_id: candidatoId,
-        cliente_id: cliente.id,
-        etapa: "contratado",
-        data_inicio: hojeISO,
-        responsavel,
-      })
-      .select("id")
-      .single();
-    if (cvError) {
-      console.error("[POST /api/admissoes/admissao-rapida] Erro ao vincular candidato à vaga:", cvError);
-      return NextResponse.json({ error: cvError.message }, { status: 400 });
+    if (!criada.ok) {
+      console.error(`[POST /api/admissoes/admissao-rapida] Erro ao ${criada.etapa === "vaga" ? "criar vaga" : "vincular candidato à vaga"}:`, criada.error);
+      return NextResponse.json({ error: criada.error }, { status: 400 });
     }
+    const { vaga, cvId } = criada;
 
-    void sincronizarEncaminhamentoComEtapa(candidatoId, cliente.id, "contratado", supabase);
-
-    await supabase
-      .from("candidatos")
-      .update({
-        status_alocacao: statusAlocacao(tipo_servico),
-        alocacao_cliente_nome: cliente.nome,
-        alocacao_vaga_titulo: vaga.titulo,
-        alocacao_data_inicio: hojeISO,
-        alocacao_data_fim: null,
-        alocacao_tipo_servico: tipo_servico,
-        alocacao_renovavel: tipo_servico === "terceirizacao",
-      })
-      .eq("id", candidatoId);
-
-    void registrarHistorico({
-      candidato_id: candidatoId,
-      tipo: "contratado",
-      descricao: `Registrado via Admissão Rápida (vaga casada) para ${cliente.nome} — ${funcao.trim()}.`,
-      metadata: { cv_id: cv.id, vaga_id: vaga.id, data_inicio: hojeISO, tipo_servico, origem: "admissao_rapida" },
+    await efetivarVagaCasada(supabase, {
+      cliente,
+      tipoServico: tipo_servico,
+      candidatoId,
+      vaga,
+      cvId,
+      dataInicio: criada.dataInicio,
+      descricaoHistorico: `Registrado via Admissão Rápida (vaga casada) para ${cliente.nome} — ${funcao.trim()}.`,
+      origem: "admissao_rapida",
     });
 
     registrarAuditoria({
       usuario_id: user.id,
       acao: "admissao_rapida_criada",
       entidade: "candidatos_vagas",
-      entidade_id: cv.id,
+      entidade_id: cvId,
       detalhes: {
         candidato_id: candidatoId, vaga_id: vaga.id, cliente_id: cliente.id,
         tipo_servico, funcao: funcao.trim(), candidato_reaproveitado: candidatoReaproveitado,
@@ -238,7 +179,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       data: {
-        id: cv.id,
+        id: cvId,
         candidato_id: candidatoId,
         vaga_id: vaga.id,
         candidatos: { id: candidatoId, nome_completo: candidatoNomeFinal, cargo_pretendido: funcao.trim(), telefone: candidatoTelefoneFinal },

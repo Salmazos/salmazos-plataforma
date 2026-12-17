@@ -113,6 +113,7 @@ const JANELAS: Record<string, number> = {
   "ModalIndicacoesCandidato.tsx": 1,
   "ModalIniciarAdmissao.tsx": 1,
   "ModalLancarRescisao.tsx": 1,
+  "ModalReadmitir.tsx": 1,
   "ModalLinkSolicitacaoVaga.tsx": 1,
   "ModalMotivoEtapa.tsx": 1,
   "ModalNovaVaga.tsx": 1,
@@ -145,6 +146,7 @@ const MIGRADAS: Record<string, [number, number]> = {
   "ModalEditarVaga.tsx": [1, 2],
   "ModalEditarIndicacaoCliente.tsx": [1, 2],
   "ModalLancarRescisao.tsx": [1, 2],
+  "ModalReadmitir.tsx": [1, 2],
   "PerfilEdicao.tsx": [2, 4],
   "ModalNovoCliente.tsx": [1, 2],
 };

@@ -10,6 +10,7 @@ import ModalRegistrarAso from "./ModalRegistrarAso";
 import ModalRegistrarContrato from "./ModalRegistrarContrato";
 import ModalEditarFuncionario from "./ModalEditarFuncionario";
 import ModalExcluirDocumento from "./ModalExcluirDocumento";
+import ModalReadmitir, { type ClienteReadmissao } from "./ModalReadmitir";
 import ContratoMotPainel from "./ContratoMotPainel";
 import BlocoDiasTesteRH from "./BlocoDiasTesteRH";
 import { AvatarFuncionario } from "./FuncionariosPageClient";
@@ -60,7 +61,9 @@ interface Props {
   funcionario: FuncionarioDetalhe;
   asosIniciais: AsoRow[];
   contratosIniciais: ContratoRow[];
-  clientes: ClienteOption[];
+  clientes: ClienteReadmissao[];
+  // Quem tem acesso a Admissões (a readmissão cria uma).
+  podeReadmitir?: boolean;
   // Só superuser/diretoria (ver PAPEIS_FULL_ACCESS em lib/fullAccessAuth.ts) — mais
   // restrito que o acesso geral à tela (supervisor/dp também acessam Funcionários, mas
   // não podem apagar um registro já lançado).
@@ -80,8 +83,9 @@ const STATUS_BADGE: Record<string, { label: string; bg: string; text: string }> 
   desligado: { label: "Desligado", bg: "#FEE2E2", text: "#991B1B" },
 };
 
-export default function FuncionarioDetalheClient({ funcionario: funcionarioInicial, asosIniciais, contratosIniciais, clientes, podeExcluirDocumento, desligamentoProgramadoEm, diasTeste, perfilManual = null, filhosManuais = [], hojeISO }: Props) {
+export default function FuncionarioDetalheClient({ funcionario: funcionarioInicial, asosIniciais, contratosIniciais, clientes, podeExcluirDocumento, desligamentoProgramadoEm, diasTeste, perfilManual = null, filhosManuais = [], hojeISO, podeReadmitir = false }: Props) {
   const router = useRouter();
+  const [readmitindo, setReadmitindo] = useState(false);
   const [funcionario, setFuncionario] = useState(funcionarioInicial);
   const [modalEditarAberto, setModalEditarAberto] = useState(false);
   const [asos, setAsos] = useState(asosIniciais);
@@ -254,6 +258,11 @@ export default function FuncionarioDetalheClient({ funcionario: funcionarioInici
                 Desligamento programado para {formatarDataSemFuso(desligamentoProgramadoEm)}
               </span>
             )}
+            {podeReadmitir && funcionario.status === "desligado" && funcionario.admissao_id && (
+              <button onClick={() => setReadmitindo(true)} className="btn-primary text-sm">
+                Readmitir
+              </button>
+            )}
             <button onClick={() => setModalEditarAberto(true)} className="btn-outline text-sm">
               Editar
             </button>
@@ -287,6 +296,8 @@ export default function FuncionarioDetalheClient({ funcionario: funcionarioInici
           </div>
         </div>
       </div>
+
+      {readmitindo && <ModalReadmitir funcionario={funcionario} clientes={clientes} onClose={() => setReadmitindo(false)} />}
 
       <FuncionarioDadosPessoais funcionarioId={funcionario.id} admissaoId={funcionario.admissao_id} perfilInicial={perfilManual} filhosIniciais={filhosManuais} hojeISO={hojeISO} />
 

@@ -8,6 +8,7 @@ import { calcularStatusAso, ASO_STATUS_INFO } from "@/lib/asoStatus";
 import { TURNOS_FUNCIONARIO } from "@/lib/constants";
 import ModalAdicionarFuncionario from "./ModalAdicionarFuncionario";
 import ModalLancarRescisao from "./ModalLancarRescisao";
+import ModalReadmitir, { type ClienteReadmissao } from "./ModalReadmitir";
 import BuscaNomeFuncionario from "./BuscaNomeFuncionario";
 import { nomeContem, ordenarPorNome } from "@/lib/funcionariosBusca";
 import { opcoesEmpresasComContagem, resumirFuncionarios } from "@/lib/funcionariosResumo";
@@ -84,8 +85,10 @@ interface ClienteOption {
 
 interface Props {
   funcionariosIniciais: FuncionarioRow[];
-  clientes: ClienteOption[];
+  clientes: ClienteReadmissao[];
   clientesFiltro: ClienteOption[];
+  // Quem tem acesso a Admissões (a readmissão cria uma).
+  podeReadmitir?: boolean;
 }
 
 const STATUS_BADGE: Record<string, { label: string; bg: string; text: string }> = {
@@ -108,7 +111,7 @@ const MODALIDADE_BADGE: Record<string, { label: string; bg: string; text: string
 // com tipo_servico nulo (resíduo de antes da validação obrigatória existir).
 const SEM_MODALIDADE = "__sem_modalidade__";
 
-export default function FuncionariosPageClient({ funcionariosIniciais, clientes, clientesFiltro }: Props) {
+export default function FuncionariosPageClient({ funcionariosIniciais, clientes, clientesFiltro, podeReadmitir = false }: Props) {
   const router = useRouter();
   const [filtroStatus, setFiltroStatus] = useState<string>("ativo");
   const [filtroClienteId, setFiltroClienteId] = useState<string>("");
@@ -117,6 +120,7 @@ export default function FuncionariosPageClient({ funcionariosIniciais, clientes,
   const [busca, setBusca] = useState("");
   const [modalAberto, setModalAberto] = useState(false);
   const [funcionarioRescisao, setFuncionarioRescisao] = useState<FuncionarioRow | null>(null);
+  const [funcionarioReadmissao, setFuncionarioReadmissao] = useState<FuncionarioRow | null>(null);
   const [salvandoTurnoId, setSalvandoTurnoId] = useState<string | null>(null);
   const [erroTurnoId, setErroTurnoId] = useState<string | null>(null);
   const [carregandoContratoId, setCarregandoContratoId] = useState<string | null>(null);
@@ -353,6 +357,14 @@ export default function FuncionariosPageClient({ funcionariosIniciais, clientes,
                         Lançar rescisão
                       </button>
                     )}
+                    {podeReadmitir && f.status === "desligado" && f.admissao_id && (
+                      <button
+                        onClick={() => setFuncionarioReadmissao(f)}
+                        style={{ padding: "4px 10px", fontSize: 12, fontWeight: 700, color: "#FFD700", background: "#111827", border: "none", borderRadius: 8, cursor: "pointer" }}
+                      >
+                        Readmitir
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -437,6 +449,10 @@ export default function FuncionariosPageClient({ funcionariosIniciais, clientes,
         onClose={() => setFuncionarioRescisao(null)}
         onLancado={() => { setFuncionarioRescisao(null); router.refresh(); }}
       />
+
+      {funcionarioReadmissao && (
+        <ModalReadmitir funcionario={funcionarioReadmissao} clientes={clientes} onClose={() => setFuncionarioReadmissao(null)} />
+      )}
     </div>
   );
 }

@@ -60,6 +60,8 @@ interface AdmissaoFull {
   status: string;
   token: string;
   token_expira_em: string;
+  readmissao_de_admissao_id?: string | null;
+  readmissao_conferido_em?: string | null;
   criado_em: string;
   vaga_id: string | null;
   funcao: string | null;
@@ -140,6 +142,7 @@ const ACAO_LABEL: Record<string, string> = {
   admissao_adicionais_atualizados: "Adicionais atualizados",
   admissao_autorizacao_sindical_atualizada: "Autorização Sindical atualizada",
   admissao_cancelada: "Admissão cancelada",
+  admissao_link_enviado: "Link enviado por e-mail",
 };
 
 function Linha({ label, value }: { label: string; value: string | null | undefined }) {
@@ -1136,6 +1139,11 @@ export default function AdmissaoDetalheClient({ admissao, dadosPessoais, depende
             {sb.label}
           </span>
         </div>
+        {doc.copiado_de_admissao_id && (
+          <span data-selo-anterior style={{ display: "inline-block", fontSize: 11, fontWeight: 700, padding: "2px 8px", borderRadius: 999, background: "#FEF3C7", color: "#92400E" }}>
+            ↻ Veio da admissão anterior
+          </span>
+        )}
         {doc.motivo_rejeicao && <p className="text-xs text-red-600 mb-2">Motivo: {doc.motivo_rejeicao}</p>}
 
         <div className="flex gap-2 flex-wrap mt-2">
@@ -1463,6 +1471,21 @@ export default function AdmissaoDetalheClient({ admissao, dadosPessoais, depende
     window.open(linkAdmissaoWhatsapp(admissao.candidatos?.nome_completo ?? "", tel, funcao, urlLinkAdmissao()), "_blank");
   };
   const linkVencidoRenovavel = podeRenovarLink(status, linkAdm.expiraEm);
+  const [enviandoLinkEmail, setEnviandoLinkEmail] = useState(false);
+  const handleEnviarLinkEmail = async () => {
+    setEnviandoLinkEmail(true);
+    try {
+      const res = await fetch(`/api/admissoes/${admissao.id}/enviar-link`, { method: "POST" });
+      const json = await res.json().catch(() => ({}));
+      showToast(res.ok ? "Link enviado por e-mail." : json.error || "Erro ao enviar o link.");
+      if (res.ok) router.refresh();
+    } catch {
+      showToast("Erro de conexão ao enviar o link.");
+    } finally {
+      setEnviandoLinkEmail(false);
+    }
+  };
+  const aguardandoCandidato = status === "aguardando_candidato" || status === "em_preenchimento";
   const logContabilidadeEnviado = auditLogs.find((l) => l.acao === "admissao_documentos_contabilidade_montado_e_enviado");
 
   return (
@@ -1504,6 +1527,31 @@ export default function AdmissaoDetalheClient({ admissao, dadosPessoais, depende
               <button onClick={handleCopiarLinkAdmissao} className="btn-outline" style={{ padding: "6px 14px", fontSize: 13 }}>Copiar link</button>
               <button onClick={handleWhatsappLinkAdmissao} className="btn-outline" style={{ padding: "6px 14px", fontSize: 13 }}>WhatsApp</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {admissao.readmissao_de_admissao_id && (
+        <div data-bloco-readmissao className="card mb-5" style={{ borderColor: "#FCD34D", background: "#FFFBEB" }}>
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            <div>
+              <p className="text-sm font-bold" style={{ color: "#92400E" }}>↻ Readmissão — dados e documentos vieram da admissão anterior</p>
+              <p className="text-xs mt-0.5" style={{ color: "#92400E" }}>
+                {admissao.readmissao_conferido_em
+                  ? `Dados conferidos pelo candidato em ${formatarData(admissao.readmissao_conferido_em)}.`
+                  : "O candidato ainda não conferiu os dados."}{" "}
+                <a href={`/painel/admissoes/${admissao.readmissao_de_admissao_id}`} className="underline font-semibold">Ver admissão anterior</a>
+              </p>
+            </div>
+            {aguardandoCandidato && !linkVencidoRenovavel && (
+              <div className="flex gap-2 flex-wrap">
+                <button onClick={handleEnviarLinkEmail} disabled={enviandoLinkEmail} className="btn-outline" style={{ padding: "6px 14px", fontSize: 13 }}>
+                  {enviandoLinkEmail ? "Enviando..." : "Enviar por e-mail"}
+                </button>
+                <button onClick={handleCopiarLinkAdmissao} className="btn-outline" style={{ padding: "6px 14px", fontSize: 13 }}>Copiar link</button>
+                <button onClick={handleWhatsappLinkAdmissao} className="btn-outline" style={{ padding: "6px 14px", fontSize: 13 }}>WhatsApp</button>
+              </div>
+            )}
           </div>
         </div>
       )}

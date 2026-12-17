@@ -292,7 +292,7 @@ class Consulta {
         // Postgres devolve NULL nas colunas anuláveis não informadas; o memdb imita isso nesta tabela.
         const padrao = this.tabela === "funcionario_mot_eventos"
           ? { tipo_beneficio: null, observacoes: null, arquivo_path: null, nome_arquivo_original: null, corrige_evento_id: null, criado_por: null }
-          : {};
+          : this.db.padroes?.[this.tabela]?.(this.db) ?? {}; // db.padroes = { tabela: () => defaults do banco }
         const linha = { id: proximoId(this.db), criado_em: new Date().toISOString(), ...padrao, ...bruto };
         if (this.op === "upsert") {
           const chaves = (this.opcoesUpsert.onConflict ?? "id").split(",");
@@ -384,7 +384,16 @@ export function criarClienteServico(db) {
           const falha = falhaStorage("storage.remove");
           if (falha) return { error: falha.error };
           (db.storageRemovidos ??= []).push(...caminhos.map((c) => `${balde}/${c}`));
+          for (const c of caminhos) delete db.arquivos?.[c];
           return { error: null };
+        },
+        // Cópia server-side (readmissão). db.falhas["storage.copy"] injeta erro.
+        copy: async (de, para) => {
+          const falha = falhaStorage("storage.copy");
+          if (falha) return { data: null, error: falha.error };
+          if (!db.arquivos?.[de]) return { data: null, error: { message: "Object not found" } };
+          db.arquivos[para] = db.arquivos[de];
+          return { data: { path: para }, error: null };
         },
         // Arquivos de teste ficam em db.arquivos[caminho] (Buffer/Uint8Array); sem ele, o download falha como no storage real.
         download: async (caminho) => {

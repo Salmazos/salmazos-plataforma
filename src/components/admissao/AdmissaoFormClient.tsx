@@ -151,6 +151,8 @@ export interface DocumentoToken {
   condicional: string | null;
   motivo_rejeicao: string | null;
   storage_path: string | null;
+  // Só em readmissão: o arquivo veio da admissão anterior (some quando é trocado).
+  copiado_de_admissao_id?: string | null;
 }
 
 interface AdmissaoTokenData {
@@ -160,6 +162,8 @@ interface AdmissaoTokenData {
   status: string;
   candidatos: { nome_completo: string; cargo_pretendido: string } | null;
   vagas: { titulo: string } | null;
+  readmissao?: boolean;
+  conferido?: boolean;
 }
 
 // Únicos dois campos boolean do FormState — precisam de coerção explícita em sanitizarForm
@@ -331,6 +335,7 @@ export default function AdmissaoFormClient({ token }: { token: string }) {
   const [valeTransporte, setValeTransporte] = useState<ValeTransporteState>(VALE_TRANSPORTE_VAZIO);
   const [situacaoTrabalhista, setSituacaoTrabalhista] = useState<SituacaoTrabalhistaState>(SITUACAO_TRABALHISTA_VAZIO);
   const [lgpdAceite, setLgpdAceite] = useState(false);
+  const [conferiDados, setConferiDados] = useState(false);
 
   const [errosVisiveis, setErrosVisiveis] = useState<Set<string>>(new Set());
   const [salvando, setSalvando] = useState(false);
@@ -429,7 +434,8 @@ export default function AdmissaoFormClient({ token }: { token: string }) {
       // Reabrindo o link (status já saiu de "aguardando_candidato" em algum momento):
       // pula direto pro primeiro passo com pendência real em vez de recomeçar do 1.
       if (data.admissao.status !== "aguardando_candidato") {
-        setPasso(calcularPassoInicial(
+        // Readmissão ainda não conferida nunca pula passo: os dados copiados precisam passar pela pessoa.
+        setPasso(data.admissao.readmissao && !data.admissao.conferido ? 1 : calcularPassoInicial(
           formCompleto, isMotoristaCalc, possuiDependentesCalc, dependentesCalc.length,
           valeTransporteCalc, situacaoTrabalhistaCalc, documentosCalc,
         ));
@@ -546,6 +552,7 @@ export default function AdmissaoFormClient({ token }: { token: string }) {
           vale_transporte: sanitizarValeTransporte(valeTransporte),
           submit: true,
           lgpd_aceite: lgpdAceite,
+          ...(admissao?.readmissao ? { conferencia_dados: conferiDados } : {}),
         }),
       });
       if (res.ok) {
@@ -667,6 +674,12 @@ export default function AdmissaoFormClient({ token }: { token: string }) {
           {cargo && <p style={{ fontSize: 13, color: "#9CA3AF", margin: 0 }}>Vaga: {cargo}</p>}
         </div>
 
+        {admissao?.readmissao && (
+          <div data-aviso-readmissao style={{ background: "#FFFBEB", border: "1px solid #FCD34D", borderRadius: 10, padding: "10px 12px", marginBottom: 12, fontSize: 13, color: "#92400E", lineHeight: 1.5 }}>
+            <strong>↻ Veio da admissão anterior.</strong> Parte dos seus dados e documentos já está preenchida. Confira cada passo e atualize o que mudou.
+          </div>
+        )}
+
         {passo === 1 && <PassoDadosPessoais form={form} setCampo={setCampo} errosVisiveis={errosVisiveis} />}
         {passo === 2 && (
           <PassoDocumentosProfissionais
@@ -699,7 +712,7 @@ export default function AdmissaoFormClient({ token }: { token: string }) {
             token={token}
             documentos={documentos} setDocumentos={setDocumentos}
             sexo={form.sexo} isMotorista={isMotorista} possuiDependentes={possuiDependentes}
-            errosVisiveis={errosVisiveis}
+            errosVisiveis={errosVisiveis} readmissao={!!admissao?.readmissao}
           />
         )}
         {passo === 9 && (
@@ -709,6 +722,7 @@ export default function AdmissaoFormClient({ token }: { token: string }) {
             situacaoTrabalhista={situacaoTrabalhista}
             sexo={form.sexo} isMotorista={isMotorista} possuiDependentes={possuiDependentes}
             lgpdAceite={lgpdAceite} setLgpdAceite={setLgpdAceite}
+            exigeConferencia={!!admissao?.readmissao} conferiDados={conferiDados} setConferiDados={setConferiDados}
             onEnviar={enviarParaAnalise} enviando={enviando}
           />
         )}

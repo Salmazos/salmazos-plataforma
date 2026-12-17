@@ -112,6 +112,7 @@ const INVENTARIO: Record<string, [number, number, number]> = {
   "components/ModalIndicacoesCandidato.tsx": [1, 0, 0],
   "components/ModalIniciarAdmissao.tsx": [1, 0, 0],
   "components/ModalLancarRescisao.tsx": [1, 0, 0],
+  "components/ModalReadmitir.tsx": [1, 0, 0],
   "components/ModalLinkSolicitacaoVaga.tsx": [1, 0, 0],
   "components/ModalMotivoEtapa.tsx": [1, 0, 0],
   "components/ModalNovaVaga.tsx": [0, 0, 1],

@@ -4,6 +4,7 @@ import { parseBody, admissaoTokenUpdateSchema } from "@/lib/schemas";
 import { resolveAdmissaoByToken } from "@/lib/admissaoToken";
 import { DOCUMENTOS_ADMISSAO } from "@/lib/admissaoDocumentos";
 import { registrarAuditoria, diffCampos } from "@/lib/audit";
+import { lerReadmissao } from "@/lib/readmissao";
 
 interface Params {
   params: Promise<{ token: string }>;
@@ -42,12 +43,26 @@ export async function GET(_request: NextRequest, { params }: Params) {
     svc.from("admissao_vale_transporte").select("*, admissao_vt_linhas(*)").eq("admissao_id", admissao.id).order("ordem", { referencedTable: "admissao_vt_linhas", ascending: true }).maybeSingle(),
   ]);
 
+  const readmissao = await lerReadmissao(svc, admissao.id);
+  if (readmissao.erro) return NextResponse.json({ error: readmissao.erro }, { status: 400 });
+  let listaDocumentos = documentos ?? [];
+  if (readmissao.readmissao) {
+    const { data: copiados, error: copiadosError } = await svc
+      .from("admissao_documentos")
+      .select("id, copiado_de_admissao_id")
+      .eq("admissao_id", admissao.id)
+      .not("copiado_de_admissao_id", "is", null);
+    if (copiadosError) return NextResponse.json({ error: copiadosError.message }, { status: 400 });
+    const origemPorDoc = new Map((copiados ?? []).map((d) => [d.id, d.copiado_de_admissao_id]));
+    listaDocumentos = listaDocumentos.map((d) => ({ ...d, copiado_de_admissao_id: origemPorDoc.get(d.id) ?? null }));
+  }
+
   return NextResponse.json({
     data: {
-      admissao,
+      admissao: readmissao.readmissao ? { ...admissao, readmissao: true, conferido: readmissao.conferido } : admissao,
       dados_pessoais: dadosPessoais ?? null,
       dependentes: dependentes ?? [],
-      documentos: documentos ?? [],
+      documentos: listaDocumentos,
       vale_transporte: valeTransporte ?? null,
     },
   });
@@ -64,12 +79,23 @@ export async function PATCH(request: NextRequest, { params }: Params) {
   const body = await request.json();
   const parsed = parseBody(admissaoTokenUpdateSchema, body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error }, { status: 400 });
-  const { dados_pessoais, vale_transporte, submit, lgpd_aceite } = parsed.data;
+  const { dados_pessoais, vale_transporte, submit, lgpd_aceite, conferencia_dados } = parsed.data;
 
   // Defesa redundante ao .refine() do schema — se o envio final não vier com o
   // consentimento LGPD marcado, bloqueia aqui também.
   if (submit && lgpd_aceite !== true) {
     return NextResponse.json({ error: "Consentimento LGPD é obrigatório para enviar a admissão." }, { status: 400 });
+  }
+
+  // Readmissão: parte dos dados veio da admissão anterior, então o envio exige "conferi meus dados".
+  let ehReadmissao = false;
+  if (submit) {
+    const readmissao = await lerReadmissao(svc, admissaoId);
+    if (readmissao.erro) return NextResponse.json({ error: readmissao.erro }, { status: 400 });
+    ehReadmissao = readmissao.readmissao;
+    if (ehReadmissao && conferencia_dados !== true) {
+      return NextResponse.json({ error: "Confirme que você conferiu seus dados antes de enviar." }, { status: 400 });
+    }
   }
 
   if (dados_pessoais && Object.keys(dados_pessoais).length > 0) {
@@ -186,6 +212,7 @@ export async function PATCH(request: NextRequest, { params }: Params) {
     statusUpdates.lgpd_aceite_ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
       ?? request.headers.get("x-real-ip")
       ?? null;
+    if (ehReadmissao) statusUpdates.readmissao_conferido_em = new Date().toISOString();
   } else if (statusAtual === "aguardando_candidato") {
     statusUpdates.status = "em_preenchimento";
   }

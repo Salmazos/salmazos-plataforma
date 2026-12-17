@@ -144,6 +144,7 @@ export interface AdmissaoAdicional {
 }
 
 export interface AdmissaoDocumento {
+  copiado_de_admissao_id?: string | null;
   id: string;
   admissao_id: string;
   tipo_documento: string;
